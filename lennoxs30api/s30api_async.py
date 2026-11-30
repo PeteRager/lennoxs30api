@@ -2183,6 +2183,30 @@ class lennox_system(object):
         call_value = parameter.validate_and_translate(value)
         await self.set_parameter_value(equipment.equipType, pid, call_value)
 
+    async def reset_equipment_parameters(self, equipment_id: int) -> None:
+        """Reset the parameters of one piece of equipment to their defaults.
+
+        This is the per equipment reset of the panel, for example "Reset Zoning Control".  The S30
+        identifies the equipment by its type, which is looked up from the equipment_id.  The
+        controller itself (equipment type 0) is not allowed.  See docs/system_control.md
+        """
+        _LOGGER.debug(f"reset_equipment_parameters sysid [{self.sysId}] equipment_id [{equipment_id}]")
+        equipment = self.equipment.get(equipment_id)
+        if equipment is None:
+            raise S30Exception(
+                f"reset_equipment_parameters cannot find equipment with equipment_id [{equipment_id}]",
+                EC_BAD_PARAMETERS,
+                1,
+            )
+        if equipment.equipType is None or equipment.equipType == LENNOX_EQUIPMENT_TYPE_SUBNET_CONTROLLER:
+            raise S30Exception(
+                f"reset_equipment_parameters not supported for equipment_id [{equipment_id}] equipType [{equipment.equipType}]",
+                EC_BAD_PARAMETERS,
+                2,
+            )
+        command = {"systemControl": {"parameterReset": {"et": equipment.equipType, "resetAll": False}}}
+        await self.api.publish_message_helper_dict(self.sysId, command, additional_parameters="/systemControl")
+
     async def _internal_set_zone_test_parameter_value(self, pid: int, value: str, enabled: bool):
         _LOGGER.debug(f"_internal_set_zone_test_parameter_value sysid [{self.sysId}] enabled [{enabled}] pid [{pid}] value [{value}]")
         command = {
