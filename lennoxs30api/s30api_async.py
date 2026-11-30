@@ -44,6 +44,7 @@ from .lennox_ble import LennoxBle
 from .lennox_errors import lennox_error_get_message_from_code, LennoxErrorCodes
 from .lennox_equipment import lennox_equipment, lennox_equipment_diagnostic
 from .lennox_home import lennox_home
+from .lennox_period import lennox_period
 from .lennox_reminder import LennoxReminder
 from .lennox_schedule import lennox_schedule
 from .metrics import Metrics
@@ -125,6 +126,19 @@ FAN_MODES: Final = {"on", "auto", "circulate"}
 HVAC_MODE_TARGETS: Final = {"fanMode", "systemMode", "humidityMode"}
 
 LENNOX_MANUAL_MODE_SCHEDULE_START_INDEX: int = 16
+
+# Schedule slots 5 - 15 arrive with no schedule object at all, not even a name. The S30 panel
+# offers no way to create a schedule in them, so this library does not support it either.
+LENNOX_EMPTY_SCHEDULE_START_INDEX: Final = 5
+LENNOX_EMPTY_SCHEDULE_END_INDEX: Final = 15
+
+# Schedule period startTimes are seconds since the start of the week, so a 28 period schedule is
+# 4 periods a day for 7 days and period.id is day * 4 + period.
+LENNOX_SCHEDULE_PERIODS_PER_DAY: Final = 4
+LENNOX_SCHEDULE_DAYS_PER_WEEK: Final = 7
+LENNOX_SCHEDULE_PERIODS_PER_WEEK: Final = LENNOX_SCHEDULE_DAYS_PER_WEEK * LENNOX_SCHEDULE_PERIODS_PER_DAY
+LENNOX_SCHEDULE_SECONDS_PER_DAY: Final = 24 * 60 * 60
+LENNOX_SCHEDULE_SECONDS_PER_WEEK: Final = LENNOX_SCHEDULE_DAYS_PER_WEEK * LENNOX_SCHEDULE_SECONDS_PER_DAY
 
 LENNOX_INDOOR_UNIT_FURNACE: Final = "furnace"
 LENNOX_INDOOR_UNIT_AIR_HANDLER: Final = "air handler"
@@ -221,7 +235,7 @@ LENNOX_BLE_STATUS_INPUT_AVAILABLE: Final = "0"
 LENNOX_PRODUCT_TYPE_S40: Final = "S40"
 LENNOX_PRODUCT_TYPE_S30: Final = "S30"
 
-# Lennox heat and cool setpoints must be seperated by 3 F or 1.5 C
+# Lennox heat and cool setpoints must be separated by 3 F or 1.5 C
 LENNOX_HSP_CSP_SEP_DEFAULT = 3
 LENNOX_HSPC_CSPC_SEP_DEFAULT = 1.5
 
@@ -1929,6 +1943,305 @@ class lennox_system(object):
         data = '"Data":' + json.dumps(command).replace(" ", "")
         await self.api.publishMessageHelper(self.sysId, data)
 
+    async def set_schedule_period(
+        self,
+        scheduleId,
+        periodId,
+        startTime=None,
+        enabled=None,
+        hsp=None,
+        hspC=None,
+        csp=None,
+        cspC=None,
+        sp=None,
+        spC=None,
+        husp=None,
+        desp=None,
+        fanMode=None,
+        systemMode=None,
+        humidityMode=None,
+    ) -> None:
+        """Update one period of a schedule.
+
+        Only the values that are passed are changed; everything else in the period
+        is left as it is. At least one value must be passed. Any zone can run a
+        schedule, so setpoints that are passed must be within the limits of every
+        enabled zone.
+
+        The thermostat stores Fahrenheit and Celsius setpoints separately. When only
+        one unit is passed, the other is converted from it. When a setpoint is not
+        passed at all, the period's current value is sent with it. Heating and cooling
+        setpoints must be at least the changeover deadband apart.
+
+        Args:
+            scheduleId: The schedule to update, from lennox_system.getSchedules().
+            periodId: The period within the schedule. A 28 period schedule has 4
+                periods per day for 7 days, so the id is day * 4 + period.
+            startTime: When the period starts, in seconds since the start of the
+                week (not since midnight).
+            enabled: False removes the period from the schedule and True adds it
+                back. The thermostat uses this to delete periods.
+            hsp: Heating setpoint in Fahrenheit.
+            hspC: Heating setpoint in Celsius.
+            csp: Cooling setpoint in Fahrenheit.
+            cspC: Cooling setpoint in Celsius.
+            sp: Setpoint in Fahrenheit, only when the system is in single setpoint mode.
+            spC: Setpoint in Celsius, only when the system is in single setpoint mode.
+            husp: Humidify setpoint, in percent relative humidity.
+            desp: Dehumidify setpoint, in percent relative humidity.
+            fanMode: One of FAN_MODES.
+            systemMode: One of HVAC_MODES.
+            humidityMode: One of HUMIDITY_MODES.
+
+        Raises:
+            S30Exception: With EC_BAD_PARAMETERS when the schedule or period does not
+                exist, the schedule is an empty slot (5 - 15), nothing is passed to set,
+                a mode or startTime is invalid, setpoints do not match the system's
+                setpoint mode, the heating and cooling setpoints are too close, or a
+                setpoint is outside a zone's limits.
+        """
+        _LOGGER.debug(
+            f"lennox_system:set_schedule_period sysid [{self.sysId}] schedule_id [{scheduleId}] period_id [{periodId}] startTime [{startTime}] enabled [{enabled}] hsp [{hsp}] hspC [{hspC}] csp [{csp}] cspC [{cspC}] sp [{sp}] spC [{spC}] single_setpoint_mode [{self.single_setpoint_mode}] husp [{husp}] desp [{desp}] fanMode [{fanMode}] systemMode [{systemMode}] humidityMode [{humidityMode}]"
+        )
+        schedule = self._get_schedule_or_raise(scheduleId, "set_schedule_period")
+
+        period: lennox_period = schedule.getPeriod(periodId)
+        if period is None:
+            raise S30Exception(
+                f"set_schedule_period - unknown period [{periodId}] schedule [{scheduleId}] name [{schedule.name}] periodCount [{schedule.periodCount}]",
+                EC_BAD_PARAMETERS,
+                3,
+            )
+
+        setpoint_requested = hsp is not None or hspC is not None or csp is not None or cspC is not None or sp is not None or spC is not None
+        if (
+            startTime is None
+            and enabled is None
+            and setpoint_requested is False
+            and husp is None
+            and desp is None
+            and fanMode is None
+            and systemMode is None
+            and humidityMode is None
+        ):
+            raise S30Exception(
+                f"set_schedule_period - nothing to set for schedule [{scheduleId}] period [{periodId}] - must specify one or more values",
+                EC_BAD_PARAMETERS,
+                4,
+            )
+
+        if fanMode is not None and fanMode not in FAN_MODES:
+            raise S30Exception(
+                f"set_schedule_period - invalid fanMode [{fanMode}] requested, must be in [{FAN_MODES}]",
+                EC_BAD_PARAMETERS,
+                5,
+            )
+        if systemMode is not None and systemMode not in HVAC_MODES:
+            raise S30Exception(
+                f"set_schedule_period - invalid systemMode [{systemMode}] requested, must be in [{HVAC_MODES}]",
+                EC_BAD_PARAMETERS,
+                6,
+            )
+        if humidityMode is not None and humidityMode not in HUMIDITY_MODES:
+            raise S30Exception(
+                f"set_schedule_period - invalid humidityMode [{humidityMode}] requested, must be in [{HUMIDITY_MODES}]",
+                EC_BAD_PARAMETERS,
+                7,
+            )
+        # startTime is the number of seconds since the start of the week, not since midnight.
+        if startTime is not None and (startTime < 0 or startTime >= LENNOX_SCHEDULE_SECONDS_PER_WEEK):
+            raise S30Exception(
+                f"set_schedule_period - invalid startTime [{startTime}] must be between 0 and [{LENNOX_SCHEDULE_SECONDS_PER_WEEK - 1}]",
+                EC_BAD_PARAMETERS,
+                8,
+            )
+        # In a full week schedule period.id is day * 4 + period, so the start time must fall on that day.
+        # Passing seconds since midnight instead of since the start of the week fails this check.
+        if startTime is not None and schedule.periodCount == LENNOX_SCHEDULE_PERIODS_PER_WEEK:
+            period_day = periodId // LENNOX_SCHEDULE_PERIODS_PER_DAY
+            start_day = int(startTime) // LENNOX_SCHEDULE_SECONDS_PER_DAY
+            if period_day != start_day:
+                raise S30Exception(
+                    f"set_schedule_period - startTime [{startTime}] is on day [{start_day}] but period [{periodId}] is on day [{period_day}], "
+                    f"startTime must be between [{period_day * LENNOX_SCHEDULE_SECONDS_PER_DAY}] and [{(period_day + 1) * LENNOX_SCHEDULE_SECONDS_PER_DAY - 1}]",
+                    EC_BAD_PARAMETERS,
+                    13,
+                )
+        if (sp is not None or spC is not None) and self.single_setpoint_mode is False:
+            raise S30Exception(
+                "set_schedule_period - sp or spC can only be specified when system is in single setpoint mode",
+                EC_BAD_PARAMETERS,
+                9,
+            )
+        if (hsp is not None or hspC is not None or csp is not None or cspC is not None) and self.single_setpoint_mode is True:
+            raise S30Exception(
+                "set_schedule_period - hsp, hspC, csp and cspC must not be specified when system is in single setpoint mode",
+                EC_BAD_PARAMETERS,
+                10,
+            )
+        self._validate_schedule_setpoint_ranges(
+            "set_schedule_period", hsp=hsp, hspC=hspC, csp=csp, cspC=cspC, sp=sp, spC=spC, husp=husp, desp=desp
+        )
+
+        t_period = {}
+        if startTime is not None:
+            t_period["startTime"] = int(startTime)
+        if systemMode is not None:
+            t_period["systemMode"] = systemMode
+
+        if setpoint_requested:
+            # When in this mode, the lennox app always sends hsp, hspC, csp and cspC in the message. The LCC stores
+            # faren and celsius independently - the same hsp can appear with different hspC in different schedules -
+            # so the unit that was not specified is converted from the one that was, or when neither was specified
+            # it is copied from the current period.
+            if self.single_setpoint_mode is False:
+                t_hsp, t_hspC, t_csp, t_cspC = self._resolve_dual_setpoints(hsp, hspC, csp, cspC, period)
+
+                # Lennox requires the heat and cool setpoints be separated by 1.5C/3F. Unlike the zone setpoints
+                # we do not adjust the other setpoint, because a schedule period is not necessarily the one running.
+                if t_hsp is not None and t_csp is not None and t_csp < t_hsp + self.changeover_temp_deadband_f:
+                    raise S30Exception(
+                        f"set_schedule_period - hsp [{t_hsp}] and csp [{t_csp}] must be separated by [{self.changeover_temp_deadband_f}] degrees",
+                        EC_BAD_PARAMETERS,
+                        11,
+                    )
+                if t_hspC is not None and t_cspC is not None and t_cspC < t_hspC + self.changeover_temp_deadband_c:
+                    raise S30Exception(
+                        f"set_schedule_period - hspC [{t_hspC}] and cspC [{t_cspC}] must be separated by [{self.changeover_temp_deadband_c}] degrees",
+                        EC_BAD_PARAMETERS,
+                        12,
+                    )
+
+                if t_hsp is not None:
+                    t_period["hsp"] = t_hsp
+                if t_hspC is not None:
+                    t_period["hspC"] = t_hspC
+                if t_csp is not None:
+                    t_period["csp"] = t_csp
+                if t_cspC is not None:
+                    t_period["cspC"] = t_cspC
+            else:
+                # hsp/hspC/csp/cspC were rejected above in this mode, so sp or spC was given and both are filled in.
+                t_period["sp"], t_period["spC"] = self._resolve_setpoint_pair(sp, spC)
+
+        if humidityMode is not None:
+            t_period["humidityMode"] = humidityMode
+        if husp is not None:
+            t_period["husp"] = int(husp)
+        if desp is not None:
+            t_period["desp"] = int(desp)
+        if fanMode is not None:
+            t_period["fanMode"] = fanMode
+
+        # enabled sits outside of the period object, it is how the thermostat deletes a period.
+        t_periods = {"id": periodId}
+        if enabled is not None:
+            t_periods["enabled"] = enabled
+        t_periods["period"] = t_period
+
+        command = {"schedules": [{"schedule": {"periods": [t_periods]}, "id": scheduleId}]}
+        await self.api.publish_message_helper_dict(self.sysId, command)
+
+    async def set_schedule_name(self, scheduleId, name: str) -> None:
+        """Rename a schedule.
+
+        Args:
+            scheduleId: The schedule to rename, from lennox_system.getSchedules().
+            name: The new name. Spaces are allowed.
+
+        Raises:
+            S30Exception: With EC_BAD_PARAMETERS when the schedule does not exist, the
+                schedule is an empty slot (5 - 15), or the name is empty.
+        """
+        _LOGGER.info(f"lennox_system:set_schedule_name sysid [{self.sysId}] schedule_id [{scheduleId}] name [{name}]")
+        self._get_schedule_or_raise(scheduleId, "set_schedule_name")
+        if name is None or len(name) == 0:
+            raise S30Exception(
+                f"set_schedule_name - a name must be specified for schedule [{scheduleId}]",
+                EC_BAD_PARAMETERS,
+                3,
+            )
+        # Schedule names contain spaces, so this must not use the space stripping that the
+        # setpoint messages do.
+        command = {"schedules": [{"schedule": {"name": name}, "id": scheduleId}]}
+        await self.api.publish_message_helper_dict(self.sysId, command)
+
+    def _get_schedule_or_raise(self, scheduleId, caller: str) -> lennox_schedule:
+        """Returns the schedule, or raises S30Exception with EC_BAD_PARAMETERS reference 1 when it
+        is an empty slot (5 - 15) and reference 2 when it is otherwise unknown."""
+        schedule = self.getSchedule(scheduleId)
+        if schedule is not None:
+            return schedule
+        if LENNOX_EMPTY_SCHEDULE_START_INDEX <= scheduleId <= LENNOX_EMPTY_SCHEDULE_END_INDEX:
+            raise S30Exception(
+                f"{caller} - schedule [{scheduleId}] is an empty slot, schedules cannot be created in slots "
+                f"{LENNOX_EMPTY_SCHEDULE_START_INDEX} - {LENNOX_EMPTY_SCHEDULE_END_INDEX}",
+                EC_BAD_PARAMETERS,
+                1,
+            )
+        raise S30Exception(
+            f"{caller} - unknown schedule [{scheduleId}] sysid [{self.sysId}]",
+            EC_BAD_PARAMETERS,
+            2,
+        )
+
+    def _validate_schedule_setpoint_ranges(
+        self, caller: str, hsp=None, hspC=None, csp=None, cspC=None, sp=None, spC=None, husp=None, desp=None
+    ) -> None:
+        """Raises S30Exception with EC_BAD_PARAMETERS reference 14 when a setpoint is outside the limits
+        of any enabled zone, since any zone can run a schedule.
+
+        Zones whose limits have not arrived in a config message yet are skipped rather than failing on None.
+        """
+        for zone in self.zone_list:
+            if zone.is_zone_disabled:
+                continue
+            try:
+                # The temperature limits arrive together in the zone config, as do each pair of humidity limits.
+                if zone.minHsp is not None:
+                    zone.validate_setpoint_ranges(r_hsp=hsp, r_hspC=hspC, r_csp=csp, r_cspC=cspC, r_sp=sp, r_spC=spC)
+                zone.validate_humidity_setpoint_ranges(
+                    r_husp=husp if zone.minHumSp is not None else None,
+                    r_desp=desp if zone.minDehumSp is not None else None,
+                )
+            except S30Exception as ex:
+                raise S30Exception(
+                    f"{caller} - setpoint is outside the limits of zone [{zone.id}] - {ex.message}",
+                    EC_BAD_PARAMETERS,
+                    14,
+                ) from ex
+
+    def _resolve_setpoint_pair(self, f, c, current_f=None, current_c=None) -> tuple:
+        """Returns the (fahrenheit, celsius) pair to send for one setpoint.
+
+        The thermostat stores fahrenheit and celsius independently, so each unit is the value
+        given, else converted from the other unit, else the current value.
+        """
+        if f is not None:
+            t_f = self.faren_round(f)
+        elif c is not None:
+            t_f = self.convertCtoF(c)
+        else:
+            t_f = current_f
+
+        if c is not None:
+            t_c = self.celsius_round(c)
+        elif f is not None:
+            t_c = self.convertFtoC(f)
+        else:
+            t_c = current_c
+        return t_f, t_c
+
+    def _resolve_dual_setpoints(self, hsp, hspC, csp, cspC, current) -> tuple:
+        """Returns (hsp, hspC, csp, cspC) to send, filling in what was not given from current.
+
+        current is any object with hsp, hspC, csp and cspC attributes, such as a lennox_zone
+        or a lennox_period. Deadband checking is left to the caller.
+        """
+        t_hsp, t_hspC = self._resolve_setpoint_pair(hsp, hspC, current.hsp, current.hspC)
+        t_csp, t_cspC = self._resolve_setpoint_pair(csp, cspC, current.csp, current.cspC)
+        return t_hsp, t_hspC, t_csp, t_cspC
+
     def getOrCreateZone(self, zone_id):
         zone = self.getZone(zone_id)
         if zone is not None:
@@ -2560,6 +2873,24 @@ class lennox_zone(object):
                 2,
             )
 
+        self.validate_setpoint_ranges(r_hsp=r_hsp, r_hspC=r_hspC, r_csp=r_csp, r_cspC=r_cspC, r_sp=r_sp, r_spC=r_spC)
+
+        if r_hsp and r_csp and r_csp < r_hsp + self.system.changeover_temp_deadband_f:
+            raise S30Exception(
+                f"validate_setpoints r_hsp [{r_hsp}] and r_csp [{r_csp}] must be separated by [{self.system.changeover_temp_deadband_f}] degrees",
+                EC_BAD_PARAMETERS,
+                3,
+            )
+
+        if r_hspC and r_cspC and r_cspC < r_hspC + self.system.changeover_temp_deadband_c:
+            raise S30Exception(
+                f"validate_setpoints r_hspC [{r_hspC}] and r_csp [{r_cspC}] must be separated by [{self.system.changeover_temp_deadband_c}] degrees",
+                EC_BAD_PARAMETERS,
+                3,
+            )
+
+    def validate_setpoint_ranges(self, r_hsp=None, r_hspC=None, r_csp=None, r_cspC=None, r_sp=None, r_spC=None):
+        """Raises S30Exception with EC_BAD_PARAMETERS when a setpoint that is passed is outside this zone's limits."""
         if r_csp is not None and r_csp < self.minCsp:
             raise S30Exception(
                 f"setHeatCoolSPF r_csp [{r_csp}] must be greater than minCsp [{self.minCsp}]",
@@ -2574,7 +2905,7 @@ class lennox_zone(object):
             )
         if r_hsp is not None and r_hsp < self.minHsp:
             raise S30Exception(
-                f"setHeatCoolSPF r_hsp [{r_hsp}] must be greater than minCsp [{self.minHsp}]",
+                f"setHeatCoolSPF r_hsp [{r_hsp}] must be greater than minHsp [{self.minHsp}]",
                 EC_BAD_PARAMETERS,
                 3,
             )
@@ -2599,7 +2930,7 @@ class lennox_zone(object):
             )
         if r_hspC is not None and r_hspC < self.minHspC:
             raise S30Exception(
-                f"setHeatCoolSPC r_hspC [{r_hspC}] must be greater than minCspC [{self.minHspC}]",
+                f"setHeatCoolSPC r_hspC [{r_hspC}] must be greater than minHspC [{self.minHspC}]",
                 EC_BAD_PARAMETERS,
                 3,
             )
@@ -2612,30 +2943,16 @@ class lennox_zone(object):
 
         if r_sp is not None and (r_sp > self.maxCsp or r_sp < self.minHsp):
             raise S30Exception(
-                f"setHeatCoolSPC r_sp [{r_sp}] must be between [{self.minHsp}] and [{self.maxHsp}]",
+                f"setHeatCoolSPF r_sp [{r_sp}] must be between [{self.minHsp}] and [{self.maxCsp}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
 
         if r_spC is not None and (r_spC > self.maxCspC or r_spC < self.minHspC):
             raise S30Exception(
-                f"setHeatCoolSPC r_spC [{r_spC}] must be between [{self.minHspC}] and [{self.maxHspC}]",
+                f"setHeatCoolSPC r_spC [{r_spC}] must be between [{self.minHspC}] and [{self.maxCspC}]",
                 EC_BAD_PARAMETERS,
                 2,
-            )
-
-        if r_hsp and r_csp and r_csp < r_hsp + self.system.changeover_temp_deadband_f:
-            raise S30Exception(
-                f"validate_setpoints r_hsp [{r_hsp}] and r_csp [{r_csp}] must be seperated by [{self.system.changeover_temp_deadband_f}] degrees",
-                EC_BAD_PARAMETERS,
-                3,
-            )
-
-        if r_hspC and r_cspC and r_cspC < r_hspC + self.system.changeover_temp_deadband_c:
-            raise S30Exception(
-                f"validate_setpoints r_hspC [{r_hspC}] and r_csp [{r_cspC}] must be seperated by [{self.system.changeover_temp_deadband_c}] degrees",
-                EC_BAD_PARAMETERS,
-                3,
             )
 
     async def perform_setpoint(self, r_hsp=None, r_hspC=None, r_csp=None, r_cspC=None, r_sp=None, r_spC=None):
@@ -2657,39 +2974,9 @@ class lennox_zone(object):
         # When in this mode, the lennox app always sends hsp,hspC,csp and cspC in the message.  The code fills
         # in the parameters by either converting faren to celsius or by copying the current setpoint value from the zone
         if self.system.single_setpoint_mode is False:
-            if r_hsp is not None:
-                hsp = self.system.faren_round(r_hsp)
-            else:
-                if r_hspC is not None:
-                    hsp = self.system.convertCtoF(r_hspC)
-                else:
-                    hsp = self.hsp
+            hsp, hspC, csp, cspC = self.system._resolve_dual_setpoints(r_hsp, r_hspC, r_csp, r_cspC, self)
 
-            if r_hspC is not None:
-                hspC = self.system.celsius_round(r_hspC)
-            else:
-                if r_hsp is not None:
-                    hspC = self.system.convertFtoC(r_hsp)
-                else:
-                    hspC = self.hspC
-
-            if r_csp is not None:
-                csp = self.system.faren_round(r_csp)
-            else:
-                if r_cspC is not None:
-                    csp = self.system.convertCtoF(r_cspC)
-                else:
-                    csp = self.csp
-
-            if r_cspC is not None:
-                cspC = self.system.celsius_round(r_cspC)
-            else:
-                if r_csp is not None:
-                    cspC = self.system.convertFtoC(r_csp)
-                else:
-                    cspC = self.cspC
-
-            # Lennox requires the heat and cool setpoints be seperated by 1.5C/3F.
+            # Lennox requires the heat and cool setpoints be separated by 1.5C/3F.
             # Even if the zone is just in heat or cool mode. The lennox app automatically
             # adjusts the setpoints, we will do the same. If both heat and cool setpoints
             # are specified the validation logic will have rejected them already.
@@ -2711,15 +2998,7 @@ class lennox_zone(object):
             if modified:
                 _LOGGER.debug(f"setpoints modified id [{self.id}] hsp [{hsp}] hspC [{hspC}] csp [{csp}] cspC [{cspC}]")
         else:
-            if r_sp is not None:
-                sp = self.system.faren_round(r_sp)
-            elif r_spC is not None:
-                sp = self.system.convertCtoF(r_spC)
-
-            if r_spC is not None:
-                spC = self.system.celsius_round(r_spC)
-            elif r_sp is not None:
-                spC = self.system.convertFtoC(r_sp)
+            sp, spC = self.system._resolve_setpoint_pair(r_sp, r_spC)
 
         await self._execute_setpoints(hsp=hsp, hspC=hspC, csp=csp, cspC=cspC, sp=sp, spC=spC)
 
@@ -2852,6 +3131,23 @@ class lennox_zone(object):
                 1,
             )
 
+        self.validate_humidity_setpoint_ranges(r_husp=r_husp, r_desp=r_desp)
+        if r_husp is not None:
+            husp = int(r_husp)
+        if r_desp is not None:
+            desp = int(r_desp)
+
+        # Humidity setpoints always target the manual mode schedule even if the
+        # zone is running a schedule.
+        await self.system.perform_schedule_setpoint(
+            zoneId=self.id,
+            scheduleId=self.getManualModeScheduleId(),
+            husp=husp,
+            desp=desp,
+        )
+
+    def validate_humidity_setpoint_ranges(self, r_husp: int = None, r_desp: int = None):
+        """Raises S30Exception with EC_BAD_PARAMETERS when a humidity setpoint that is passed is outside this zone's limits."""
         if r_husp is not None:
             husp = int(r_husp)
             if husp > self.maxHumSp or husp < self.minHumSp:
@@ -2869,15 +3165,6 @@ class lennox_zone(object):
                     EC_BAD_PARAMETERS,
                     2,
                 )
-
-        # Humidity setpoints always target the manual mode schedule even if the
-        # zone is running a schedule.
-        await self.system.perform_schedule_setpoint(
-            zoneId=self.id,
-            scheduleId=self.getManualModeScheduleId(),
-            husp=husp,
-            desp=desp,
-        )
 
     async def setScheduleHold(self, hold: bool) -> bool:
         if hold is True:
