@@ -587,3 +587,163 @@ def test_validate_setpoint_ranges_messages(api: s30api_async, api_single_setpoin
     with pytest.raises(S30Exception) as exc:
         zone.validate_setpoint_ranges(r_spC=37.5)
     assert "between [4.5] and [37]" in exc.value.message
+def _published_period(mock_message_helper) -> dict:
+    jsbody = json.loads("{" + mock_message_helper.await_args[0][1] + "}")
+    return jsbody["Data"]["schedules"][0]["schedule"]["periods"][0]["period"]
+
+
+@pytest.mark.parametrize(
+    "fixture,kwargs",
+    [
+        ("api", {"r_sp": 70}),
+        ("api", {"r_spC": 21}),
+        ("api", {}),
+        ("api_single_setpoint", {}),
+        ("api_single_setpoint", {"r_sp": 70, "r_hsp": 70}),
+        ("api_single_setpoint", {"r_sp": 70, "r_hspC": 21}),
+        ("api_single_setpoint", {"r_sp": 70, "r_csp": 70}),
+        ("api_single_setpoint", {"r_sp": 70, "r_cspC": 21}),
+    ],
+)
+def test_validate_setpoints_wrong_mode(request, fixture, kwargs):
+    """Test setpoints that do not match the single / dual setpoint mode are rejected"""
+    zone: lennox_zone = request.getfixturevalue(fixture).system_list[0].getZone(0)
+    with pytest.raises(S30Exception) as exc:
+        zone.validate_setpoints(**kwargs)
+    assert exc.value.error_code == EC_BAD_PARAMETERS
+    assert exc.value.reference == 2
+
+
+@pytest.mark.parametrize(
+    "fixture,kwargs,reference",
+    [
+        ("api", {"r_csp": 59}, 1),
+        ("api", {"r_csp": 100}, 2),
+        ("api", {"r_hsp": 39}, 3),
+        ("api", {"r_hsp": 91}, 2),
+        ("api", {"r_cspC": 15}, 1),
+        ("api", {"r_cspC": 37.5}, 2),
+        ("api", {"r_hspC": 4}, 3),
+        ("api", {"r_hspC": 32.5}, 2),
+        ("api_single_setpoint", {"r_sp": 39}, 2),
+        ("api_single_setpoint", {"r_sp": 100}, 2),
+        ("api_single_setpoint", {"r_spC": 4}, 2),
+        ("api_single_setpoint", {"r_spC": 37.5}, 2),
+    ],
+)
+def test_validate_setpoints_out_of_range(request, fixture, kwargs, reference):
+    """Test each setpoint is checked against the zone limits"""
+    zone: lennox_zone = request.getfixturevalue(fixture).system_list[0].getZone(0)
+    assert (zone.minHsp, zone.maxHsp, zone.minCsp, zone.maxCsp) == (40, 90, 60, 99)
+    assert (zone.minHspC, zone.maxHspC, zone.minCspC, zone.maxCspC) == (4.5, 32, 15.5, 37)
+    with pytest.raises(S30Exception) as exc:
+        zone.validate_setpoints(**kwargs)
+    assert exc.value.error_code == EC_BAD_PARAMETERS
+    assert exc.value.reference == reference
+    assert str(next(iter(kwargs.values()))) in exc.value.message
+
+
+@pytest.mark.parametrize(
+    "fixture,kwargs",
+    [
+        ("api", {"r_hsp": 40}),
+        ("api", {"r_hsp": 90}),
+        ("api", {"r_csp": 60}),
+        ("api", {"r_csp": 99}),
+        ("api", {"r_hspC": 4.5}),
+        ("api", {"r_hspC": 32}),
+        ("api", {"r_cspC": 15.5}),
+        ("api", {"r_cspC": 37}),
+        ("api", {"r_hsp": 70, "r_csp": 73}),
+        ("api", {"r_hspC": 20, "r_cspC": 21.5}),
+        # The single setpoint range is the lowest heat setpoint to the highest cool setpoint
+        ("api_single_setpoint", {"r_sp": 40}),
+        ("api_single_setpoint", {"r_sp": 99}),
+        ("api_single_setpoint", {"r_spC": 4.5}),
+        ("api_single_setpoint", {"r_spC": 37}),
+    ],
+)
+def test_validate_setpoints_limits_inclusive(request, fixture, kwargs):
+    """Test setpoints exactly on the zone limits and deadband are accepted"""
+    zone: lennox_zone = request.getfixturevalue(fixture).system_list[0].getZone(0)
+    zone.validate_setpoints(**kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        # Fahrenheit is rounded to a whole degree, celsius is converted from the unrounded fahrenheit
+        ({"r_hsp": 70.4, "r_csp": 79.6}, {"hsp": 70, "hspC": 21.5, "csp": 80, "cspC": 26.5}),
+        # Celsius is rounded to 0.5, fahrenheit is converted from the unrounded celsius
+        ({"r_hspC": 21.3, "r_cspC": 26.8}, {"hsp": 70, "hspC": 21.5, "csp": 80, "cspC": 27.0}),
+        # When both units are given each is sent as given, without conversion
+        ({"r_hsp": 70, "r_hspC": 22, "r_csp": 80, "r_cspC": 26}, {"hsp": 70, "hspC": 22.0, "csp": 80, "cspC": 26.0}),
+        # Heat and cool are resolved independently
+        ({"r_hsp": 64, "r_cspC": 25.5}, {"hsp": 64, "hspC": 18.0, "csp": 78, "cspC": 25.5}),
+        ({"r_hspC": 18, "r_csp": 78}, {"hsp": 64, "hspC": 18.0, "csp": 78, "cspC": 25.5}),
+    ],
+)
+async def test_perform_setpoint_dual_conversions(api: s30api_async, kwargs, expected):
+    """Test the rounding and unit conversion of dual setpoints"""
+    zone: lennox_zone = api.system_list[0].getZone(0)
+    with patch.object(api, "publishMessageHelper") as mock_message_helper:
+        await zone.perform_setpoint(**kwargs)
+    assert _published_period(mock_message_helper) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        ({"r_sp": 72.6}, {"sp": 73, "spC": 22.5}),
+        ({"r_spC": 22.7}, {"sp": 73, "spC": 22.5}),
+        ({"r_sp": 72, "r_spC": 23}, {"sp": 72, "spC": 23.0}),
+    ],
+)
+async def test_perform_setpoint_single_conversions(api_single_setpoint: s30api_async, kwargs, expected):
+    """Test the rounding and unit conversion of the single setpoint"""
+    zone: lennox_zone = api_single_setpoint.system_list[0].getZone(0)
+    with patch.object(api_single_setpoint, "publishMessageHelper") as mock_message_helper:
+        await zone.perform_setpoint(**kwargs)
+    assert _published_period(mock_message_helper) == expected
+
+
+@pytest.mark.asyncio
+async def test_perform_setpoint_no_values(api: s30api_async, api_single_setpoint: s30api_async):
+    """Test calling perform_setpoint with no setpoints is rejected in both setpoint modes"""
+    for test_api in (api, api_single_setpoint):
+        zone: lennox_zone = test_api.system_list[0].getZone(0)
+        with patch.object(test_api, "publishMessageHelper") as mock_message_helper:
+            with pytest.raises(S30Exception) as exc:
+                await zone.perform_setpoint()
+            assert exc.value.error_code == EC_BAD_PARAMETERS
+            assert mock_message_helper.call_count == 0
+
+    # Validation makes the "neither unit given" single setpoint branch unreachable; bypass it to
+    # pin that branch's behavior of sending no single setpoint.
+    lsystem: lennox_system = api_single_setpoint.system_list[0]
+    zone: lennox_zone = lsystem.getZone(0)
+    with patch.object(zone, "validate_setpoints"), patch.object(lsystem, "perform_schedule_setpoint") as mock_setpoint:
+        await zone.perform_setpoint()
+    assert mock_setpoint.await_args.kwargs["sp"] is None
+    assert mock_setpoint.await_args.kwargs["spC"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        ({"r_husp": 15, "r_desp": 40}, {"husp": 15, "desp": 40}),
+        ({"r_husp": 45, "r_desp": 60}, {"husp": 45, "desp": 60}),
+        # Values are truncated to an integer before the range check
+        ({"r_husp": 45.9, "r_desp": 60.9}, {"husp": 45, "desp": 60}),
+    ],
+)
+async def test_perform_humidify_setpoint_limits(api: s30api_async, kwargs, expected):
+    """Test humidity setpoints on the zone limits are accepted and sent together"""
+    zone: lennox_zone = api.system_list[0].getZone(0)
+    assert (zone.minHumSp, zone.maxHumSp, zone.minDehumSp, zone.maxDehumSp) == (15, 45, 40, 60)
+    with patch.object(api, "publishMessageHelper") as mock_message_helper:
+        await zone.perform_humidify_setpoint(**kwargs)
+    assert _published_period(mock_message_helper) == expected
