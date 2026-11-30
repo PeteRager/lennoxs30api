@@ -685,8 +685,18 @@ async def test_perform_setpoint_single_conversions(api_single_setpoint: s30api_a
 
 
 @pytest.mark.asyncio
-async def test_perform_setpoint_single_no_values(api_single_setpoint: s30api_async):
-    """Test no single setpoint is sent when neither unit is given and validation is bypassed"""
+async def test_perform_setpoint_no_values(api: s30api_async, api_single_setpoint: s30api_async):
+    """Test calling perform_setpoint with no setpoints is rejected in both setpoint modes"""
+    for test_api in (api, api_single_setpoint):
+        zone: lennox_zone = test_api.system_list[0].getZone(0)
+        with patch.object(test_api, "publishMessageHelper") as mock_message_helper:
+            with pytest.raises(S30Exception) as exc:
+                await zone.perform_setpoint()
+            assert exc.value.error_code == EC_BAD_PARAMETERS
+            assert mock_message_helper.call_count == 0
+
+    # Validation makes the "neither unit given" single setpoint branch unreachable; bypass it to
+    # pin that branch's behavior of sending no single setpoint.
     lsystem: lennox_system = api_single_setpoint.system_list[0]
     zone: lennox_zone = lsystem.getZone(0)
     with patch.object(zone, "validate_setpoints"), patch.object(lsystem, "perform_schedule_setpoint") as mock_setpoint:
