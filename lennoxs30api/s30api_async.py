@@ -1966,7 +1966,8 @@ class lennox_system(object):
         Only the values that are passed are changed; everything else in the period
         is left as it is. At least one value must be passed. Any zone can run a
         schedule, so setpoints that are passed must be within the limits of every
-        enabled zone.
+        enabled zone. Zones whose limits have not arrived in a config message yet
+        are skipped, so until then setpoints are not range checked.
 
         The thermostat stores Fahrenheit and Celsius setpoints separately. When only
         one unit is passed, the other is converted from it. When a setpoint is not
@@ -2049,7 +2050,12 @@ class lennox_system(object):
                 7,
             )
         # startTime is the number of seconds since the start of the week, not since midnight.
-        if startTime is not None and (startTime < 0 or startTime >= LENNOX_SCHEDULE_SECONDS_PER_WEEK):
+        if startTime is not None and (
+            isinstance(startTime, bool)
+            or not isinstance(startTime, (int, float))
+            or startTime < 0
+            or startTime >= LENNOX_SCHEDULE_SECONDS_PER_WEEK
+        ):
             raise S30Exception(
                 f"set_schedule_period - invalid startTime [{startTime}] must be between 0 and [{LENNOX_SCHEDULE_SECONDS_PER_WEEK - 1}]",
                 EC_BAD_PARAMETERS,
@@ -2153,7 +2159,7 @@ class lennox_system(object):
             S30Exception: With EC_BAD_PARAMETERS when the schedule does not exist, the
                 schedule is an empty slot (5 - 15), or the name is empty.
         """
-        _LOGGER.info(f"lennox_system:set_schedule_name sysid [{self.sysId}] schedule_id [{scheduleId}] name [{name}]")
+        _LOGGER.debug(f"lennox_system:set_schedule_name sysid [{self.sysId}] schedule_id [{scheduleId}] name [{name}]")
         self._get_schedule_or_raise(scheduleId, "set_schedule_name")
         if name is None or len(name) == 0:
             raise S30Exception(
@@ -2172,7 +2178,12 @@ class lennox_system(object):
         schedule = self.getSchedule(scheduleId)
         if schedule is not None:
             return schedule
-        if LENNOX_EMPTY_SCHEDULE_START_INDEX <= scheduleId <= LENNOX_EMPTY_SCHEDULE_END_INDEX:
+        # A scheduleId that is not an int, such as "1", cannot match a schedule and is reported as unknown.
+        if (
+            isinstance(scheduleId, int)
+            and not isinstance(scheduleId, bool)
+            and LENNOX_EMPTY_SCHEDULE_START_INDEX <= scheduleId <= LENNOX_EMPTY_SCHEDULE_END_INDEX
+        ):
             raise S30Exception(
                 f"{caller} - schedule [{scheduleId}] is an empty slot, schedules cannot be created in slots "
                 f"{LENNOX_EMPTY_SCHEDULE_START_INDEX} - {LENNOX_EMPTY_SCHEDULE_END_INDEX}",
@@ -2908,7 +2919,7 @@ class lennox_zone(object):
 
         if r_hspC and r_cspC and r_cspC < r_hspC + self.system.changeover_temp_deadband_c:
             raise S30Exception(
-                f"validate_setpoints r_hspC [{r_hspC}] and r_csp [{r_cspC}] must be separated by [{self.system.changeover_temp_deadband_c}] degrees",
+                f"validate_setpoints r_hspC [{r_hspC}] and r_cspC [{r_cspC}] must be separated by [{self.system.changeover_temp_deadband_c}] degrees",
                 EC_BAD_PARAMETERS,
                 3,
             )
@@ -2917,64 +2928,64 @@ class lennox_zone(object):
         """Raises S30Exception with EC_BAD_PARAMETERS when a setpoint that is passed is outside this zone's limits."""
         if r_csp is not None and r_csp < self.minCsp:
             raise S30Exception(
-                f"setHeatCoolSPF r_csp [{r_csp}] must be greater than minCsp [{self.minCsp}]",
+                f"validate_setpoint_ranges r_csp [{r_csp}] must be greater than minCsp [{self.minCsp}]",
                 EC_BAD_PARAMETERS,
                 1,
             )
         if r_csp is not None and r_csp > self.maxCsp:
             raise S30Exception(
-                f"setHeatCoolSPF r_csp [{r_csp}] must be less than maxCsp [{self.maxCsp}]",
+                f"validate_setpoint_ranges r_csp [{r_csp}] must be less than maxCsp [{self.maxCsp}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
         if r_hsp is not None and r_hsp < self.minHsp:
             raise S30Exception(
-                f"setHeatCoolSPF r_hsp [{r_hsp}] must be greater than minHsp [{self.minHsp}]",
+                f"validate_setpoint_ranges r_hsp [{r_hsp}] must be greater than minHsp [{self.minHsp}]",
                 EC_BAD_PARAMETERS,
                 3,
             )
         if r_hsp is not None and r_hsp > self.maxHsp:
             raise S30Exception(
-                f"setHeatCoolSPF r_hsp [{r_hsp}] must be less than maxHsp [{self.maxHsp}]",
+                f"validate_setpoint_ranges r_hsp [{r_hsp}] must be less than maxHsp [{self.maxHsp}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
 
         if r_cspC is not None and r_cspC < self.minCspC:
             raise S30Exception(
-                f"setHeatCoolSPC r_cspC [{r_cspC}] must be greater than minCspC [{self.minCspC}]",
+                f"validate_setpoint_ranges r_cspC [{r_cspC}] must be greater than minCspC [{self.minCspC}]",
                 EC_BAD_PARAMETERS,
                 1,
             )
         if r_cspC is not None and r_cspC > self.maxCspC:
             raise S30Exception(
-                f"setHeatCoolSPC r_cspC [{r_cspC}] must be less than maxCspC [{self.maxCspC}]",
+                f"validate_setpoint_ranges r_cspC [{r_cspC}] must be less than maxCspC [{self.maxCspC}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
         if r_hspC is not None and r_hspC < self.minHspC:
             raise S30Exception(
-                f"setHeatCoolSPC r_hspC [{r_hspC}] must be greater than minHspC [{self.minHspC}]",
+                f"validate_setpoint_ranges r_hspC [{r_hspC}] must be greater than minHspC [{self.minHspC}]",
                 EC_BAD_PARAMETERS,
                 3,
             )
         if r_hspC is not None and r_hspC > self.maxHspC:
             raise S30Exception(
-                f"setHeatCoolSPC r_hspC [{r_hspC}] must be less than maxHspC [{self.maxHspC}]",
+                f"validate_setpoint_ranges r_hspC [{r_hspC}] must be less than maxHspC [{self.maxHspC}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
 
         if r_sp is not None and (r_sp > self.maxCsp or r_sp < self.minHsp):
             raise S30Exception(
-                f"setHeatCoolSPF r_sp [{r_sp}] must be between [{self.minHsp}] and [{self.maxCsp}]",
+                f"validate_setpoint_ranges r_sp [{r_sp}] must be between [{self.minHsp}] and [{self.maxCsp}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
 
         if r_spC is not None and (r_spC > self.maxCspC or r_spC < self.minHspC):
             raise S30Exception(
-                f"setHeatCoolSPC r_spC [{r_spC}] must be between [{self.minHspC}] and [{self.maxCspC}]",
+                f"validate_setpoint_ranges r_spC [{r_spC}] must be between [{self.minHspC}] and [{self.maxCspC}]",
                 EC_BAD_PARAMETERS,
                 2,
             )
@@ -3176,7 +3187,7 @@ class lennox_zone(object):
             husp = int(r_husp)
             if husp > self.maxHumSp or husp < self.minHumSp:
                 raise S30Exception(
-                    f"perform_humidify_setpoint: r_husp invalid value [{r_husp}] must be between [{self.minHumSp}] and [{self.maxHumSp}]",
+                    f"validate_humidity_setpoint_ranges: r_husp invalid value [{r_husp}] must be between [{self.minHumSp}] and [{self.maxHumSp}]",
                     EC_BAD_PARAMETERS,
                     2,
                 )
@@ -3185,7 +3196,7 @@ class lennox_zone(object):
             desp = int(r_desp)
             if desp > self.maxDehumSp or desp < self.minDehumSp:
                 raise S30Exception(
-                    f"perform_humidify_setpoint: r_desp invalid value [{r_desp}] must be between [{self.minDehumSp}] and [{self.maxDehumSp}]",
+                    f"validate_humidity_setpoint_ranges: r_desp invalid value [{r_desp}] must be between [{self.minDehumSp}] and [{self.maxDehumSp}]",
                     EC_BAD_PARAMETERS,
                     2,
                 )
