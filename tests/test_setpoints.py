@@ -581,7 +581,7 @@ def test_validate_setpoint_ranges_messages(api: s30api_async, api_single_setpoin
     zone = api_single_setpoint.system_list[0].getZone(0)
     with pytest.raises(S30Exception) as exc:
         zone.validate_setpoint_ranges(r_sp=100)
-    assert exc.value.message.startswith("setHeatCoolSPF")
+    assert exc.value.message.startswith("validate_setpoint_ranges")
     assert "between [40] and [99]" in exc.value.message
 
     with pytest.raises(S30Exception) as exc:

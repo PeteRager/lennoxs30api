@@ -230,6 +230,12 @@ async def test_set_schedule_period_unknown_schedule(api: s30api_async):
         assert ex.error_code == EC_BAD_PARAMETERS
         assert ex.reference == 2
         assert "99" in ex.message
+
+        # a string id does not match a schedule and must not fail comparing against the empty slot range
+        with pytest.raises(S30Exception) as exc:
+            await lsystem.set_schedule_period("7", 0, startTime=3600)
+        assert exc.value.error_code == EC_BAD_PARAMETERS
+        assert exc.value.reference == 2
         assert mock_message_helper.call_count == 0
 
 
@@ -300,6 +306,11 @@ async def test_set_schedule_period_bad_start_time(api: s30api_async):
         with pytest.raises(S30Exception) as exc:
             await lsystem.set_schedule_period(1, 4, startTime=-1)
         assert exc.value.reference == 8
+
+        for bad_type in ("3600", True):
+            with pytest.raises(S30Exception) as exc:
+                await lsystem.set_schedule_period(1, 4, startTime=bad_type)
+            assert exc.value.reference == 8, bad_type
         assert mock_message_helper.call_count == 0
 
     # the last second of the week is valid for a period on the last day
