@@ -51,7 +51,7 @@ async def test_shutdown(api: s30api_async):
         mock_close_session.assert_called_once()
 
 
-class TestSession(object):
+class FakeSession(object):
     """Helper to mock closing sessions"""
 
     def __init__(self, raise_exception=False):
@@ -69,7 +69,7 @@ async def test_close_session(api: s30api_async, caplog):
     api._session = None
     await api._close_session()
 
-    session = TestSession()
+    session = FakeSession()
     api._session = session
     await api._close_session()
     assert session.call_count == 1
@@ -77,7 +77,7 @@ async def test_close_session(api: s30api_async, caplog):
 
     with caplog.at_level(logging.ERROR):
         caplog.clear()
-        session = TestSession(True)
+        session = FakeSession(True)
         api._session = session
         await api._close_session()
         assert api._session is None
