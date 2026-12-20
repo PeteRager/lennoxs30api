@@ -9,6 +9,7 @@ import logging
 from unittest.mock import AsyncMock, patch
 import pytest
 from lennoxs30api.s30api_async import s30api_async
+from lennoxs30api.s30exception import S30Exception, EC_COMMS_ERROR
 
 
 def test_seturl_protocol(api: s30api_async):
@@ -83,6 +84,21 @@ async def test_close_session(api: s30api_async, caplog):
         assert len(caplog.messages) == 1
         assert "close_session" in caplog.messages[0]
         assert "bad value" in caplog.messages[0]
+
+
+@pytest.mark.asyncio
+async def test_no_session_raises_s30exception(api: s30api_async, caplog):
+    api._session = None
+    with pytest.raises(S30Exception) as exc:
+        await api.get("http://x", headers={}, params={})
+    assert exc.value.error_code == EC_COMMS_ERROR
+    with pytest.raises(S30Exception) as exc:
+        await api.post("http://x", headers={}, data="a")
+    assert exc.value.error_code == EC_COMMS_ERROR
+    with pytest.raises(S30Exception) as exc:
+        await api.messagePump()
+    assert exc.value.error_code == EC_COMMS_ERROR
+    assert "unexpected exception" not in caplog.text
 
 
 @pytest.mark.asyncio
