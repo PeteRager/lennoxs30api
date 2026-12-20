@@ -506,13 +506,21 @@ class s30api_async(object):
     def getHomes(self) -> List[lennox_home]:
         return self._homeList
 
+    def _get_session(self) -> ClientSession:
+        # The session is None before serverConnect and after shutdown; a pump or request racing those must fail as a comms error.
+        session = self._session
+        if session is None:
+            raise S30Exception("No active session - connection is not established or was shut down", EC_COMMS_ERROR, 400)
+        return session
+
     async def post(self, url, headers=None, data=None):
         # LAN Connections do not send headers
         if self.isLANConnection:
             headers = None
         if data is not None:
             self.metrics.inc_send_count(len(data))
-        resp = await self._session.post(url, headers=headers, data=data, ssl=self.ssl)
+        session = self._get_session()
+        resp = await session.post(url, headers=headers, data=data, ssl=self.ssl)
         self.metrics.inc_receive_count()
         self.metrics.process_http_code(resp.status)
         return resp
@@ -521,7 +529,8 @@ class s30api_async(object):
         # LAN Connections do not send headers
         if self.isLANConnection:
             headers = None
-        resp = await self._session.get(url, headers=headers, params=params, ssl=self.ssl)
+        session = self._get_session()
+        resp = await session.get(url, headers=headers, params=params, ssl=self.ssl)
         self.metrics.process_http_code(resp.status)
         self.metrics.inc_receive_count()
         return resp
