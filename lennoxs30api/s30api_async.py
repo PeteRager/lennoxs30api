@@ -29,6 +29,7 @@ v0.2.0 - Initial Release
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 import logging
 import json
 import uuid
@@ -274,6 +275,17 @@ def _get_ssl_context() -> ssl.SSLContext:
 _SSL_CONTEXT = _get_ssl_context()
 
 
+class LennoxCloudApiVersion(Enum):
+    """Lennox cloud API generation used when connecting to the cloud.
+
+    LEGACY is the default (ic3*/ic* hosts). PROD4 uses the *.prod4.myicomfort.com hosts.
+    The string values can be passed directly, e.g. LennoxCloudApiVersion("prod4").
+    """
+
+    LEGACY = "legacy"
+    PROD4 = "prod4"
+
+
 class s30api_async(object):
     """Representation of the Lennox S30/E30 thermostat."""
 
@@ -289,6 +301,8 @@ class s30api_async(object):
         message_logging_file=None,
         timeout: int = None,
         long_poll_delay: int = None,
+        *,
+        cloud_api_version: LennoxCloudApiVersion | str = LennoxCloudApiVersion.LEGACY,
     ):
         """Initialize the API interface.
         username: The user name to login with when using a cloud connection
@@ -299,6 +313,9 @@ class s30api_async(object):
         pii_message_logs: Indicates if personal information should be redacted from the message logs.
         message_debug_logging:  Indicates if messages should be include when debug logging
         message_logging_file:  When specified messages will be logged to this file only.
+        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "legacy"/"prod4").
+        Defaults to LEGACY. Stored as self.cloud_api_version; ignored for Local Connections.
+        Raises ValueError if the value is not a known version.
         """
         _LOGGER.info("s30api_async init version %s", __version__)
         self._username = username
@@ -308,6 +325,7 @@ class s30api_async(object):
         self.message_log = MessageLogger(_LOGGER, message_debug_logging, message_logging_file)
         self.timeout: int = 300 if timeout is None else timeout
         self.long_poll_delay: int = 15 if long_poll_delay is None else long_poll_delay
+        self.cloud_api_version: LennoxCloudApiVersion = LennoxCloudApiVersion(cloud_api_version)
         # Generate a unique app id, following the existing formatting
         if app_id is None:
             dt = datetime.now()
