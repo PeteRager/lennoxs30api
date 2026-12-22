@@ -29,12 +29,13 @@ v0.2.0 - Initial Release
 from __future__ import annotations
 
 from datetime import datetime
+from dataclasses import dataclass
 from enum import Enum
 import logging
 import json
 import uuid
 import ssl
-from typing import Final, List
+from typing import Dict, Final, List, Optional
 from urllib.parse import quote
 
 from aiohttp import ClientTimeout, ClientSession
@@ -79,6 +80,14 @@ CLOUD_RETRIEVE_URL = "https://icretrieveapi.myicomfort.com/v1/messages/retrieve"
 CLOUD_REQUESTDATA_URL = "https://icrequestdataapi.myicomfort.com/v1/Messages/RequestData"
 CLOUD_PUBLISH_URL = "https://icpublishapi.myicomfort.com/v1/messages/publish"
 CLOUD_LOGOUT_URL = "https://ic3messaging.myicomfort.com/v1/user/logout"
+
+# Lennox prod4 cloud hosts used by the mobile app (see lennox_cloud_prod4_analysis.md, issue #101)
+CLOUD_PROD4_AUTHENTICATE_URL = "https://gatewaymobile.prod4.myicomfort.com/v1/mobile/authenticate"
+CLOUD_PROD4_LOGIN_URL = "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
+CLOUD_PROD4_RETRIEVE_URL = "https://retrieveapimobile.prod4.myicomfort.com/v1/messages/retrieve"
+CLOUD_PROD4_REQUESTDATA_URL = "https://requestdataapimobile.prod4.myicomfort.com/v1/messages/requestData"
+CLOUD_PROD4_PUBLISH_URL = "https://publishapimobile.prod4.myicomfort.com/v1/messages/publish"
+CLOUD_PROD4_LOGOUT_URL = "https://gatewaymobile.prod4.myicomfort.com/v1/user/logout"
 
 # May need to update as the version of API increases
 USER_AGENT: str = "lx_ic3_mobile_appstore/3.75.218 (iPad; iOS 14.4.1; Scale/2.00)"
@@ -286,6 +295,77 @@ class LennoxCloudApiVersion(Enum):
     PROD4 = "prod4"
 
 
+@dataclass(frozen=True)
+class CloudApiProfile:
+    """Cloud settings that differ between LennoxCloudApiVersion generations."""
+
+    url_authenticate: str
+    url_login: str
+    url_negotiate: Optional[str]
+    url_retrieve: str
+    url_requestdata: str
+    url_publish: str
+    url_logout: str
+    # Headers sent on every cloud call in addition to the common ones
+    extra_headers: Dict[str, str]
+    # Wire names for the retrieve query parameters, keyed by direction, message_count, start_time, long_poll_timeout
+    retrieve_param_names: Dict[str, str]
+    # Legacy always sends LongPollingTimeout=0; prod4 sends long_poll_delay
+    long_poll_uses_delay: bool
+    negotiate_enabled: bool
+
+
+LEGACY_PROFILE: Final = CloudApiProfile(
+    url_authenticate=CLOUD_AUTHENTICATE_URL,
+    url_login=CLOUD_LOGIN_URL,
+    url_negotiate=CLOUD_NEGOTIATE_URL,
+    url_retrieve=CLOUD_RETRIEVE_URL,
+    url_requestdata=CLOUD_REQUESTDATA_URL,
+    url_publish=CLOUD_PUBLISH_URL,
+    url_logout=CLOUD_LOGOUT_URL,
+    extra_headers={},
+    retrieve_param_names={
+        "direction": "Direction",
+        "message_count": "MessageCount",
+        "start_time": "StartTime",
+        "long_poll_timeout": "LongPollingTimeout",
+    },
+    long_poll_uses_delay=False,
+    negotiate_enabled=True,
+)
+
+PROD4_PROFILE: Final = CloudApiProfile(
+    url_authenticate=CLOUD_PROD4_AUTHENTICATE_URL,
+    url_login=CLOUD_PROD4_LOGIN_URL,
+    url_negotiate=None,
+    url_retrieve=CLOUD_PROD4_RETRIEVE_URL,
+    url_requestdata=CLOUD_PROD4_REQUESTDATA_URL,
+    url_publish=CLOUD_PROD4_PUBLISH_URL,
+    url_logout=CLOUD_PROD4_LOGOUT_URL,
+    extra_headers={
+        "app-gen-supported": "u-app",
+        "app-os": "ios",
+        "app-os-version": "26.6",
+        "app-version": "4.70.0123",
+        "device": "mobile",
+        "request-channel": "mobileapp",
+    },
+    retrieve_param_names={
+        "direction": "direction",
+        "message_count": "messageCount",
+        "start_time": "startTime",
+        "long_poll_timeout": "LongPollingTimeout",
+    },
+    long_poll_uses_delay=True,
+    negotiate_enabled=False,
+)
+
+CLOUD_API_PROFILES: Final[Dict[LennoxCloudApiVersion, CloudApiProfile]] = {
+    LennoxCloudApiVersion.LEGACY: LEGACY_PROFILE,
+    LennoxCloudApiVersion.PROD4: PROD4_PROFILE,
+}
+
+
 class s30api_async(object):
     """Representation of the Lennox S30/E30 thermostat."""
 
@@ -362,13 +442,14 @@ class s30api_async(object):
         self._streamURL: str = None
 
     def initialize_urls_cloud(self):
-        self.url_authenticate: str = CLOUD_AUTHENTICATE_URL
-        self.url_login: str = CLOUD_LOGIN_URL
-        self.url_negotiate: str = CLOUD_NEGOTIATE_URL
-        self.url_retrieve: str = CLOUD_RETRIEVE_URL
-        self.url_requestdata: str = CLOUD_REQUESTDATA_URL
-        self.url_publish: str = CLOUD_PUBLISH_URL
-        self.url_logout: str = CLOUD_LOGOUT_URL
+        profile = CLOUD_API_PROFILES[self.cloud_api_version]
+        self.url_authenticate: str = profile.url_authenticate
+        self.url_login: str = profile.url_login
+        self.url_negotiate: str = profile.url_negotiate
+        self.url_retrieve: str = profile.url_retrieve
+        self.url_requestdata: str = profile.url_requestdata
+        self.url_publish: str = profile.url_publish
+        self.url_logout: str = profile.url_logout
 
     def set_url_protocol(self, url: str) -> str:
         if self._protocol == "https":
@@ -398,6 +479,16 @@ class s30api_async(object):
             await self.logout()
         await self._close_session()
 
+    def _active_profile(self) -> CloudApiProfile:
+        # LAN connections always use the legacy wire format, cloud uses the selected version
+        if self.isLANConnection:
+            return LEGACY_PROFILE
+        return CLOUD_API_PROFILES[self.cloud_api_version]
+
+    def _cloud_headers(self, headers: Dict[str, str]) -> Dict[str, str]:
+        headers.update(self._active_profile().extra_headers)
+        return headers
+
     async def logout(self) -> None:
         _LOGGER.info(f"logout - Entering - [{self.url_logout}]")
         system = self.system_list
@@ -407,14 +498,16 @@ class s30api_async(object):
                 _LOGGER.debug("Skipping logout for S40 thermostat")
                 return
         url: str = self.url_logout
-        headers = {
-            "Authorization": self.loginBearerToken,
-            "User-Agent": USER_AGENT,
-            "Accept": "*/*",
-            "Accept-Language": "en-US;q=1",
-            "Accept-Encoding": "gzip, deflate",
-            "Content-Type": "application/json",
-        }
+        headers = self._cloud_headers(
+            {
+                "Authorization": self.loginBearerToken,
+                "User-Agent": USER_AGENT,
+                "Accept": "*/*",
+                "Accept-Language": "en-US;q=1",
+                "Accept-Encoding": "gzip, deflate",
+                "Content-Type": "application/json",
+            }
+        )
         try:
             resp = await self.post(url, headers=headers, data=None)
             if resp.status != 200 and resp.status != 204:
@@ -577,11 +670,13 @@ class s30api_async(object):
                     + "&applicationid="
                     + str(self._applicationid)
                 )
-                headers = {
-                    "Authorization": self.authBearerToken,
-                    "Content-Type": "text/plain",
-                    "User-Agent": USER_AGENT,
-                }
+                headers = self._cloud_headers(
+                    {
+                        "Authorization": self.authBearerToken,
+                        "Content-Type": "text/plain",
+                        "User-Agent": USER_AGENT,
+                    }
+                )
                 resp = await self.post(url, headers=headers, data=body)
                 if resp.status != 200:
                     txt = await resp.text()
@@ -642,7 +737,7 @@ class s30api_async(object):
     async def negotiate(self) -> None:
         _LOGGER.debug("Negotiate - Enter")
         try:
-            if self.isLANConnection is True:
+            if self.isLANConnection is True or self.url_negotiate is None:
                 return
             url = self.url_negotiate
             # This sets the version of the client protocol, at some point Lenox could obsolete this version
@@ -738,22 +833,26 @@ class s30api_async(object):
         #        _LOGGER.debug("Request Data - Enter")
         try:
             url = self.url_retrieve
-            headers = {
-                "Authorization": self.loginBearerToken,
-                "User-Agent": USER_AGENT,
-                "Accept": "*.*",
-                "Accept-Language": "en-US;q=1",
-                "Accept-Encoding": "gzip, deflate",
-            }
+            headers = self._cloud_headers(
+                {
+                    "Authorization": self.loginBearerToken,
+                    "User-Agent": USER_AGENT,
+                    "Accept": "*.*",
+                    "Accept-Language": "en-US;q=1",
+                    "Accept-Encoding": "gzip, deflate",
+                }
+            )
+            profile = self._active_profile()
+            names = profile.retrieve_param_names
             params = {
-                "Direction": "Oldest-to-Newest",
-                "MessageCount": "10",
-                "StartTime": "1",
+                names["direction"]: "Oldest-to-Newest",
+                names["message_count"]: "10",
+                names["start_time"]: "1",
             }
-            if self.isLANConnection:
-                params["LongPollingTimeout"] = str(self.long_poll_delay)
+            if self.isLANConnection or profile.long_poll_uses_delay:
+                params[names["long_poll_timeout"]] = str(self.long_poll_delay)
             else:
-                params["LongPollingTimeout"] = "0"
+                params[names["long_poll_timeout"]] = "0"
 
             resp = await self.get(url, headers=headers, params=params)
             self.metrics.inc_receive_bytes(resp.content_length)
@@ -839,14 +938,16 @@ class s30api_async(object):
         _LOGGER.debug("requestDataHelper - Enter")
         try:
             url = self.url_requestdata
-            headers = {
-                "Authorization": self.loginBearerToken,
-                "Content-Type": "application/json; charset=utf-8",
-                "User-Agent": USER_AGENT,
-                "Accept": "*.*",
-                "Accept-Language": "en-US;q=1",
-                "Accept-Encoding": "gzip, deflate",
-            }
+            headers = self._cloud_headers(
+                {
+                    "Authorization": self.loginBearerToken,
+                    "Content-Type": "application/json; charset=utf-8",
+                    "User-Agent": USER_AGENT,
+                    "Accept": "*.*",
+                    "Accept-Language": "en-US;q=1",
+                    "Accept-Encoding": "gzip, deflate",
+                }
+            )
 
             body = "{"
             body += '"MessageType":"RequestData",'
@@ -954,14 +1055,16 @@ class s30api_async(object):
         _LOGGER.debug(f"publishMessageHelper sysId [{sysId}] data [{data}]")
         try:
             url = self.url_publish
-            headers = {
-                "Authorization": self.loginBearerToken,
-                "User-Agent": USER_AGENT,
-                "Accept": "*.*",
-                "Content-Type": "application/json",
-                "Accept-Language": "en-US;q=1",
-                "Accept-Encoding": "gzip, deflate",
-            }
+            headers = self._cloud_headers(
+                {
+                    "Authorization": self.loginBearerToken,
+                    "User-Agent": USER_AGENT,
+                    "Accept": "*.*",
+                    "Content-Type": "application/json",
+                    "Accept-Language": "en-US;q=1",
+                    "Accept-Encoding": "gzip, deflate",
+                }
+            )
 
             body = "{"
             body += '"MessageType":"Command",'
