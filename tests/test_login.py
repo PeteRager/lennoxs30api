@@ -4,11 +4,17 @@
 import json
 import logging
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 import aiohttp
 import pytest
 
-from lennoxs30api.s30api_async import CLOUD_LOGIN_URL, USER_AGENT, s30api_async
+from lennoxs30api.s30api_async import (
+    CLOUD_LOGIN_URL,
+    USER_AGENT,
+    LennoxCloudApiVersion,
+    s30api_async,
+)
 from lennoxs30api.s30exception import (
     EC_COMMS_ERROR,
     EC_LOGIN,
@@ -152,6 +158,54 @@ async def test_login_cloud_200():
             },
             "data": "username=pete@rager.com&password=password&grant_type=password&applicationid=myapp_id",
         }
+
+
+BURP_LOGIN_URL = "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
+BURP_LOGIN_HEADERS = {
+    "Accept": "*/*",
+    "App-Version": "4.75.0033",
+    "Request-Channel": "mobileapp",
+    "App-Os": "ios",
+    "App-Gen-Supported": "u-app",
+    "Accept-Language": "en-US;q=1",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Content-Type": "application/x-www-form-urlencoded",
+    "User-Agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+    "Device": "tablet",
+    "App-Os-Version": "26.6.1",
+}
+
+
+@pytest.mark.asyncio
+async def test_login_cloud_v2_matches_app_capture():
+    """V2 (prod4) login sends the same URL, headers and form body as the Burp capture of the app"""
+    api: s30api_async = s30api_async(
+        username="user@example.com",
+        password="p@ss&word",
+        app_id="mapp0645234745347963780",
+        ip_address=None,
+        cloud_api_version=LennoxCloudApiVersion.V2,
+    )
+    api.authBearerToken = "Bearer certificate-token"
+    with patch.object(api, "post") as mock_post:
+        mock_post.return_value = GoodResponse(app_id="mapp0645234745347963780")
+        await api.login()
+    args, kwargs = mock_post.call_args_list[0]
+    assert args == (BURP_LOGIN_URL,)
+
+    # Compare header names case-insensitively, and reject the same name being sent twice
+    sent_names = [k.lower() for k in kwargs["headers"]]
+    assert len(sent_names) == len(set(sent_names))
+    expected = {k.lower(): v for k, v in BURP_LOGIN_HEADERS.items()}
+    expected["authorization"] = "Bearer certificate-token"
+    assert {k.lower(): v for k, v in kwargs["headers"].items()} == expected
+
+    assert parse_qs(kwargs["data"], keep_blank_values=True) == {
+        "username": ["user@example.com"],
+        "password": ["p@ss&word"],
+        "grant_type": ["password"],
+        "applicationid": ["mapp0645234745347963780"],
+    }
 
 
 @pytest.mark.asyncio

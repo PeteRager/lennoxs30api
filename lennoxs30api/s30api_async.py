@@ -36,7 +36,7 @@ import json
 import uuid
 import ssl
 from typing import Dict, Final, List, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from aiohttp import ClientTimeout, ClientSession
 
@@ -310,6 +310,11 @@ class CloudApiProfile:
     extra_headers: Dict[str, str]
     # Additional headers sent only on the authenticate call (merged with extra_headers)
     authenticate_headers: Dict[str, str]
+    # Additional headers sent only on JSON API calls (retrieve, requestData), overriding the call-site values
+    api_headers: Dict[str, str]
+    # Content-Type and body encoding used for the login form
+    login_content_type: str
+    login_form_encoded: bool
     # Wire names for the retrieve query parameters, keyed by direction, message_count, start_time, long_poll_timeout
     retrieve_param_names: Dict[str, str]
     # Legacy always sends LongPollingTimeout=0; prod4 sends long_poll_delay
@@ -327,6 +332,9 @@ V1_PROFILE: Final = CloudApiProfile(
     url_logout=CLOUD_LOGOUT_URL,
     extra_headers={},
     authenticate_headers={},
+    api_headers={},
+    login_content_type="text/plain",
+    login_form_encoded=False,
     retrieve_param_names={
         "direction": "Direction",
         "message_count": "MessageCount",
@@ -353,13 +361,18 @@ V2_PROFILE: Final = CloudApiProfile(
         "device": "tablet",
         "request-channel": "mobileapp",
         "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
-    },
-    authenticate_headers={
         "accept": "*/*",
         "accept-language": "en-US;q=1",
         "accept-encoding": "gzip, deflate, br",
+    },
+    authenticate_headers={
         "content-type": "application/json",
     },
+    api_headers={
+        "content-type": "application/json",
+    },
+    login_content_type="application/x-www-form-urlencoded",
+    login_form_encoded=True,
     retrieve_param_names={
         "direction": "direction",
         "message_count": "messageCount",
@@ -495,9 +508,17 @@ class s30api_async(object):
             return V1_PROFILE
         return CLOUD_API_PROFILES[self.cloud_api_version]
 
-    def _cloud_headers(self, headers: Dict[str, str]) -> Dict[str, str]:
-        headers.update(self._active_profile().extra_headers)
-        return headers
+    def _cloud_headers(self, headers: Dict[str, str], api_call: bool = False) -> Dict[str, str]:
+        profile = self._active_profile()
+        extra = dict(profile.extra_headers)
+        if api_call:
+            extra.update(profile.api_headers)
+        # Drop call-site headers whose name matches an extra header case-insensitively,
+        # so the same header is never sent twice (e.g. User-Agent and user-agent)
+        extra_names = {name.lower() for name in extra}
+        merged = {k: v for k, v in headers.items() if k.lower() not in extra_names}
+        merged.update(extra)
+        return merged
 
     async def logout(self) -> None:
         _LOGGER.info(f"logout - Entering - [{self.url_logout}]")
@@ -676,19 +697,30 @@ class s30api_async(object):
                     )
                 self.setup_local_homes()
             else:
-                body: str = (
-                    "username="
-                    + str(self._username)
-                    + "&password="
-                    + str(self._password)
-                    + "&grant_type=password"
-                    + "&applicationid="
-                    + str(self._applicationid)
-                )
+                profile = self._active_profile()
+                if profile.login_form_encoded:
+                    body: str = urlencode(
+                        {
+                            "username": self._username,
+                            "password": self._password,
+                            "grant_type": "password",
+                            "applicationid": self._applicationid,
+                        }
+                    )
+                else:
+                    body: str = (
+                        "username="
+                        + str(self._username)
+                        + "&password="
+                        + str(self._password)
+                        + "&grant_type=password"
+                        + "&applicationid="
+                        + str(self._applicationid)
+                    )
                 headers = self._cloud_headers(
                     {
                         "Authorization": self.authBearerToken,
-                        "Content-Type": "text/plain",
+                        "Content-Type": profile.login_content_type,
                         "User-Agent": USER_AGENT,
                     }
                 )
@@ -855,7 +887,8 @@ class s30api_async(object):
                     "Accept": "*.*",
                     "Accept-Language": "en-US;q=1",
                     "Accept-Encoding": "gzip, deflate",
-                }
+                },
+                api_call=True,
             )
             profile = self._active_profile()
             names = profile.retrieve_param_names
@@ -961,7 +994,8 @@ class s30api_async(object):
                     "Accept": "*.*",
                     "Accept-Language": "en-US;q=1",
                     "Accept-Encoding": "gzip, deflate",
-                }
+                },
+                api_call=True,
             )
 
             body = "{"

@@ -6,7 +6,12 @@ from unittest.mock import call, patch
 
 import pytest
 
-from lennoxs30api.s30api_async import CLOUD_RETRIEVE_URL, USER_AGENT, s30api_async
+from lennoxs30api.s30api_async import (
+    CLOUD_RETRIEVE_URL,
+    USER_AGENT,
+    LennoxCloudApiVersion,
+    s30api_async,
+)
 
 
 class RetrieveResponse:
@@ -47,6 +52,37 @@ async def test_retrieve_cloud_request():
                 "LongPollingTimeout": "0",
             },
         )
+
+
+@pytest.mark.asyncio
+async def test_retrieve_cloud_v2_headers_match_app_capture():
+    """V2 (prod4) retrieve sends the same headers as the Burp capture of the app"""
+    api = s30api_async(
+        username="user@example.com",
+        password=None,
+        app_id="mapp0645234745347963780",
+        ip_address=None,
+        cloud_api_version=LennoxCloudApiVersion.V2,
+    )
+    api.loginBearerToken = "bearer user-token"
+    with patch.object(api, "get") as mock_get:
+        mock_get.return_value = RetrieveResponse(status=204)
+        await api.messagePump()
+    _, kwargs = mock_get.call_args_list[0]
+    assert {k.lower(): v for k, v in kwargs["headers"].items()} == {
+        "authorization": "bearer user-token",
+        "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+        "accept": "*/*",
+        "accept-language": "en-US;q=1",
+        "accept-encoding": "gzip, deflate, br",
+        "content-type": "application/json",
+        "app-gen-supported": "u-app",
+        "app-os": "ios",
+        "app-os-version": "26.6.1",
+        "app-version": "4.75.0033",
+        "device": "tablet",
+        "request-channel": "mobileapp",
+    }
 
 
 @pytest.mark.asyncio

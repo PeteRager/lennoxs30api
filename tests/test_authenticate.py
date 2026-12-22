@@ -99,9 +99,7 @@ async def test_authenticate_cloud_v2_matches_app_capture():
         assert args == (BURP_AUTHENTICATE_URL,)
         assert kwargs["data"] == CERTIFICATE
         sent_headers = kwargs.get("headers") or {}
-        assert {k.lower(): v for k, v in sent_headers.items()} == {
-            k.lower(): v for k, v in BURP_AUTHENTICATE_HEADERS.items()
-        }
+        assert {k.lower(): v for k, v in sent_headers.items()} == {k.lower(): v for k, v in BURP_AUTHENTICATE_HEADERS.items()}
 
 
 @pytest.mark.asyncio
