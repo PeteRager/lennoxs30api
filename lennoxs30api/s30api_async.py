@@ -363,7 +363,8 @@ V2_PROFILE: Final = CloudApiProfile(
         "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
         "accept": "*/*",
         "accept-language": "en-US;q=1",
-        "accept-encoding": "gzip, deflate, br",
+        # The app also offers br, which aiohttp can only decode when Brotli is installed
+        "accept-encoding": "gzip, deflate",
     },
     authenticate_headers={
         "content-type": "application/json",

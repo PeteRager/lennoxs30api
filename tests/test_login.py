@@ -168,7 +168,7 @@ APP_LOGIN_HEADERS = {
     "App-Os": "ios",
     "App-Gen-Supported": "u-app",
     "Accept-Language": "en-US;q=1",
-    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Encoding": "gzip, deflate",
     "Content-Type": "application/x-www-form-urlencoded",
     "User-Agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
     "Device": "tablet",

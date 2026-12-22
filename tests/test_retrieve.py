@@ -74,7 +74,7 @@ async def test_retrieve_cloud_v2_headers_match_app_capture():
         "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
         "accept": "*/*",
         "accept-language": "en-US;q=1",
-        "accept-encoding": "gzip, deflate, br",
+        "accept-encoding": "gzip, deflate",
         "content-type": "application/json",
         "app-gen-supported": "u-app",
         "app-os": "ios",

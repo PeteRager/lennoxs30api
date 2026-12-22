@@ -71,7 +71,7 @@ APP_AUTHENTICATE_HEADERS = {
     "Request-Channel": "mobileapp",
     "App-Os": "ios",
     "App-Gen-Supported": "u-app",
-    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Encoding": "gzip, deflate",
     "Accept-Language": "en-US;q=1",
     "Content-Type": "application/json",
     "User-Agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
