@@ -56,7 +56,7 @@ async def test_retrieve_cloud_request():
 
 @pytest.mark.asyncio
 async def test_retrieve_cloud_v2_headers_match_app_capture():
-    """V2 (prod4) retrieve sends the same headers as the Burp capture of the app"""
+    """V2 (prod4) retrieve sends the same headers as the app's captured traffic"""
     api = s30api_async(
         username="user@example.com",
         password=None,

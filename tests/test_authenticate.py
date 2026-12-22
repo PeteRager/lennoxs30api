@@ -62,10 +62,10 @@ async def test_authenticate_cloud_200():
         assert kwargs == {"data": CERTIFICATE}
 
 
-# Request captured from the Lennox Home iPad app (Burp, 2026-12-21, POST /v1/mobile/authenticate).
+# Request captured from the Lennox Home iPad app (POST /v1/mobile/authenticate).
 # Host, Content-Length and Connection are managed by the HTTP transport and are not compared.
-BURP_AUTHENTICATE_URL = "https://gatewaymobile.prod4.myicomfort.com/v1/mobile/authenticate"
-BURP_AUTHENTICATE_HEADERS = {
+APP_AUTHENTICATE_URL = "https://gatewaymobile.prod4.myicomfort.com/v1/mobile/authenticate"
+APP_AUTHENTICATE_HEADERS = {
     "Accept": "*/*",
     "App-Version": "4.75.0033",
     "Request-Channel": "mobileapp",
@@ -96,10 +96,10 @@ async def test_authenticate_cloud_v2_matches_app_capture():
         await api.authenticate()
         assert mock_post.call_count == 1
         args, kwargs = mock_post.call_args_list[0]
-        assert args == (BURP_AUTHENTICATE_URL,)
+        assert args == (APP_AUTHENTICATE_URL,)
         assert kwargs["data"] == CERTIFICATE
         sent_headers = kwargs.get("headers") or {}
-        assert {k.lower(): v for k, v in sent_headers.items()} == {k.lower(): v for k, v in BURP_AUTHENTICATE_HEADERS.items()}
+        assert {k.lower(): v for k, v in sent_headers.items()} == {k.lower(): v for k, v in APP_AUTHENTICATE_HEADERS.items()}
 
 
 @pytest.mark.asyncio

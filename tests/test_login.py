@@ -160,8 +160,8 @@ async def test_login_cloud_200():
         }
 
 
-BURP_LOGIN_URL = "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
-BURP_LOGIN_HEADERS = {
+APP_LOGIN_URL = "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
+APP_LOGIN_HEADERS = {
     "Accept": "*/*",
     "App-Version": "4.75.0033",
     "Request-Channel": "mobileapp",
@@ -178,7 +178,7 @@ BURP_LOGIN_HEADERS = {
 
 @pytest.mark.asyncio
 async def test_login_cloud_v2_matches_app_capture():
-    """V2 (prod4) login sends the same URL, headers and form body as the Burp capture of the app"""
+    """V2 (prod4) login sends the same URL, headers and form body as the app's captured traffic"""
     api: s30api_async = s30api_async(
         username="user@example.com",
         password="p@ss&word",
@@ -191,12 +191,12 @@ async def test_login_cloud_v2_matches_app_capture():
         mock_post.return_value = GoodResponse(app_id="mapp0645234745347963780")
         await api.login()
     args, kwargs = mock_post.call_args_list[0]
-    assert args == (BURP_LOGIN_URL,)
+    assert args == (APP_LOGIN_URL,)
 
     # Compare header names case-insensitively, and reject the same name being sent twice
     sent_names = [k.lower() for k in kwargs["headers"]]
     assert len(sent_names) == len(set(sent_names))
-    expected = {k.lower(): v for k, v in BURP_LOGIN_HEADERS.items()}
+    expected = {k.lower(): v for k, v in APP_LOGIN_HEADERS.items()}
     expected["authorization"] = "Bearer certificate-token"
     assert {k.lower(): v for k, v in kwargs["headers"].items()} == expected
 

@@ -249,7 +249,7 @@ LENNOX_PRODUCT_TYPE_S30: Final = "S30"
 LENNOX_HSP_CSP_SEP_DEFAULT = 3
 LENNOX_HSPC_CSPC_SEP_DEFAULT = 1.5
 
-# NOTE:  This application id is super important and a point of brittleness.  You can find this in the burp logs between the mobile app and the Lennox server.
+# NOTE:  This application id is super important and a point of brittleness.  You can find this in the traffic between the mobile app and the Lennox server.
 # If we start getting reports of missesd message, this is the place to look....
 # Here is what I do know
 #
@@ -597,7 +597,7 @@ class s30api_async(object):
             post_kwargs["headers"] = auth_headers
         err_msg: str = None
         try:
-            # I did see this fail due to an active directory error on Lennox side.  I saw the same failure in the Burp log for the App and saw that it repeatedly retried
+            # I did see this fail due to an active directory error on Lennox side.  I saw the same failure in the app's traffic and saw that it repeatedly retried
             # until success, so this must be a known / re-occuring issue that they have solved via retries.  When this occurred the call hung for a while, hence there
             # appears to be no reason to sleep between retries.
             for retry in range(0, self.AUTHENTICATE_RETRIES):
