@@ -1,10 +1,11 @@
 """Tests the cloud negotiate sequence"""
 
 # pylint: disable=protected-access
-from unittest.mock import patch
+from unittest.mock import call, patch
 import pytest
 import aiohttp
 from lennoxs30api.s30api_async import (
+    CLOUD_NEGOTIATE_URL,
     s30api_async,
 )
 
@@ -50,15 +51,36 @@ async def test_negotiate_200():
         mock_get.return_value = GoodResponse(200)
         await api.negotiate()
         assert mock_get.call_count == 1
-        url = mock_get.call_args_list[0][0][0]
-        assert "?clientProtocol=1.3.0.0" in url
-        assert "&clientId=" + api.getClientId() in url
-        assert "&Authorization=" + api.loginToken in url
+        assert mock_get.call_args_list[0] == call(
+            CLOUD_NEGOTIATE_URL + "?clientProtocol=1.3.0.0&clientId=myapp_id_rager&Authorization=ABCDEF"
+        )
 
         assert api._connectionId == "12345"
         assert api._connectionToken == "56789"
         assert api._tryWebsockets == "true"
         assert api._streamURL == "https://someurl.com"
+
+
+@pytest.mark.asyncio
+async def test_negotiate_url_encodes_client_id_and_token():
+    """Test the clientId and Authorization query values are URI encoded"""
+    api = s30api_async(username="pete@rager.com", password=None, app_id="myapp_id", ip_address=None)
+    api.loginToken = "AB+C/D=="
+    with patch.object(api, "get") as mock_get:
+        mock_get.return_value = GoodResponse(200)
+        await api.negotiate()
+        assert mock_get.call_args_list[0] == call(
+            CLOUD_NEGOTIATE_URL + "?clientProtocol=1.3.0.0&clientId=myapp_id_pete%40rager.com&Authorization=AB%2BC/D%3D%3D"
+        )
+
+
+@pytest.mark.asyncio
+async def test_negotiate_local_no_request():
+    """Test negotiate is skipped for a LAN connection"""
+    api = s30api_async(username=None, password=None, app_id="myapp_id", ip_address="10.0.0.1")
+    with patch.object(api, "get") as mock_get:
+        await api.negotiate()
+        assert mock_get.call_count == 0
 
 
 @pytest.mark.asyncio

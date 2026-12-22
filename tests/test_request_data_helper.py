@@ -3,10 +3,12 @@
 # pylint: disable=protected-access
 # pylint: disable=line-too-long
 import json
-from unittest.mock import patch
+from unittest.mock import call, patch
 import aiohttp
 import pytest
 from lennoxs30api.s30api_async import (
+    CLOUD_REQUESTDATA_URL,
+    USER_AGENT,
     lennox_system,
     s30api_async,
 )
@@ -61,6 +63,37 @@ async def test_request_data_helper_200(api: s30api_async):
         assert message["MessageID"] is not None
         assert message["TargetID"] == system.sysId
         assert message["AdditionalParameters"]["JSONPath"] == "1;/systemControl;/devices;/zones;/equipments;/schedules;/occupancy;/system"
+
+
+@pytest.mark.asyncio
+async def test_request_data_helper_cloud_request(api: s30api_async):
+    """Test the exact cloud requestdata url, headers and body"""
+    system: lennox_system = api.getSystem("0000000-0000-0000-0000-000000000001")
+    api.loginBearerToken = "bearer user-token"
+    additional_parameters = '"AdditionalParameters":{"JSONPath":"1;/system"}'
+
+    with patch.object(api, "post") as mock_post, patch.object(api, "getNewMessageID", return_value="msg-id"):
+        mock_post.return_value = GoodResponse(status=200, app_id=api._applicationid)
+        await api.requestDataHelper(system.sysId, additional_parameters)
+        assert mock_post.call_count == 1
+        assert mock_post.call_args_list[0] == call(
+            CLOUD_REQUESTDATA_URL,
+            headers={
+                "Authorization": "bearer user-token",
+                "Content-Type": "application/json; charset=utf-8",
+                "User-Agent": USER_AGENT,
+                "Accept": "*.*",
+                "Accept-Language": "en-US;q=1",
+                "Accept-Encoding": "gzip, deflate",
+            },
+            data=(
+                '{"MessageType":"RequestData","SenderID":"'
+                + api.getClientId()
+                + '","MessageID":"msg-id","TargetID":"'
+                + system.sysId
+                + '","AdditionalParameters":{"JSONPath":"1;/system"}}'
+            ),
+        )
 
 
 @pytest.mark.asyncio

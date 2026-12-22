@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import aiohttp
 import pytest
-from lennoxs30api.s30api_async import CLOUD_LOGOUT_URL, s30api_async
+from lennoxs30api.s30api_async import CLOUD_LOGOUT_URL, USER_AGENT, s30api_async
 from lennoxs30api.s30exception import EC_LOGOUT, S30Exception
 
 
@@ -39,13 +39,45 @@ async def test_logout_local_200():
 
 
 @pytest.mark.asyncio
-async def test_logout_cloud():
+@pytest.mark.parametrize("status", [200, 204])
+async def test_logout_cloud(status):
     api = s30api_async(username=None, password=None, app_id="myapp_id", ip_address=None)
+    api.loginBearerToken = "bearer user-token"
     with patch.object(api, "post") as mock_post:
-        mock_post.return_value = GoodResponse(200)
+        mock_post.return_value = GoodResponse(status)
         await api.logout()
         assert mock_post.call_count == 1
-        assert mock_post.call_args_list[0][0][0] == CLOUD_LOGOUT_URL
+        args, kwargs = mock_post.call_args_list[0]
+        assert args == (CLOUD_LOGOUT_URL,)
+        assert api.url_logout == "https://ic3messaging.myicomfort.com/v1/user/logout"
+        assert kwargs == {
+            "headers": {
+                "Authorization": "bearer user-token",
+                "User-Agent": USER_AGENT,
+                "Accept": "*/*",
+                "Accept-Language": "en-US;q=1",
+                "Accept-Encoding": "gzip, deflate",
+                "Content-Type": "application/json",
+            },
+            "data": None,
+        }
+
+
+@pytest.mark.asyncio
+async def test_logout_cloud_400(caplog):
+    api = s30api_async(username=None, password=None, app_id="myapp_id", ip_address=None)
+    with patch.object(api, "post") as mock_post:
+        mock_post.return_value = GoodResponse(400)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(S30Exception) as exc:
+                await api.logout()
+            ex: S30Exception = exc.value
+            assert ex.error_code == EC_LOGOUT
+            assert api.url_logout in ex.message
+            assert "400" in ex.message
+            assert mock_post.call_count == 1
+            assert mock_post.call_args_list[0][0][0] == CLOUD_LOGOUT_URL
 
 
 @pytest.mark.asyncio

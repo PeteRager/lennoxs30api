@@ -2,10 +2,15 @@
 
 # pylint: disable=protected-access
 import json
-from unittest.mock import patch
+from unittest.mock import call, patch
 import aiohttp
 import pytest
-from lennoxs30api.s30api_async import lennox_system, s30api_async
+from lennoxs30api.s30api_async import (
+    CLOUD_PUBLISH_URL,
+    USER_AGENT,
+    lennox_system,
+    s30api_async,
+)
 from lennoxs30api.s30exception import (
     EC_COMMS_ERROR,
     EC_PUBLISH_MESSAGE,
@@ -52,6 +57,37 @@ async def test_publish_message_helper_200(api: s30api_async):
         assert message["TargetID"] == system.sysId
         assert message["Data"]["systemControl"]["diagControl"]["level"] == 2
         assert "AdditionalParameters" not in message
+
+
+@pytest.mark.asyncio
+async def test_publish_message_helper_cloud_request(api: s30api_async):
+    """Test the exact cloud publish url, headers and body"""
+    system: lennox_system = api.getSystem("0000000-0000-0000-0000-000000000001")
+    api.loginBearerToken = "bearer user-token"
+    data = '"Data":{"systemControl":{"diagControl":{"level":2} } }'
+
+    with patch.object(api, "post") as mock_post:
+        mock_post.return_value = GoodResponse(status=200, app_id=api._applicationid)
+        await api.publishMessageHelper(system.sysId, data, additional_parameters="/systemControl")
+        assert mock_post.call_count == 1
+        assert mock_post.call_args_list[0] == call(
+            CLOUD_PUBLISH_URL,
+            headers={
+                "Authorization": "bearer user-token",
+                "User-Agent": USER_AGENT,
+                "Accept": "*.*",
+                "Content-Type": "application/json",
+                "Accept-Language": "en-US;q=1",
+                "Accept-Encoding": "gzip, deflate",
+            },
+            data=(
+                '{"MessageType":"Command","SenderID":"' + api.getClientId() + '",'
+                '"MessageID":"00000000-0000-0000-0000-000000000002",'
+                '"TargetID":"' + system.sysId + '",'
+                '"AdditionalParameters":"/systemControl",'
+                '"Data":{"systemControl":{"diagControl":{"level":2} } }}'
+            ),
+        )
 
 
 @pytest.mark.asyncio
