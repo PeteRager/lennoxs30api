@@ -308,6 +308,8 @@ class CloudApiProfile:
     url_logout: str
     # Headers sent on every cloud call in addition to the common ones
     extra_headers: Dict[str, str]
+    # Additional headers sent only on the authenticate call (merged with extra_headers)
+    authenticate_headers: Dict[str, str]
     # Wire names for the retrieve query parameters, keyed by direction, message_count, start_time, long_poll_timeout
     retrieve_param_names: Dict[str, str]
     # Legacy always sends LongPollingTimeout=0; prod4 sends long_poll_delay
@@ -324,6 +326,7 @@ V1_PROFILE: Final = CloudApiProfile(
     url_publish=CLOUD_PUBLISH_URL,
     url_logout=CLOUD_LOGOUT_URL,
     extra_headers={},
+    authenticate_headers={},
     retrieve_param_names={
         "direction": "Direction",
         "message_count": "MessageCount",
@@ -345,10 +348,17 @@ V2_PROFILE: Final = CloudApiProfile(
     extra_headers={
         "app-gen-supported": "u-app",
         "app-os": "ios",
-        "app-os-version": "26.6",
-        "app-version": "4.70.0123",
-        "device": "mobile",
+        "app-os-version": "26.6.1",
+        "app-version": "4.75.0033",
+        "device": "tablet",
         "request-channel": "mobileapp",
+        "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+    },
+    authenticate_headers={
+        "accept": "*/*",
+        "accept-language": "en-US;q=1",
+        "accept-encoding": "gzip, deflate, br",
+        "content-type": "application/json",
     },
     retrieve_param_names={
         "direction": "direction",
@@ -559,13 +569,18 @@ class s30api_async(object):
             return
         url = self.url_authenticate
         body = CERTIFICATE
+        # Empty for legacy (no headers kwarg is sent); the app header set for prod4
+        post_kwargs = {}
+        auth_headers = self._cloud_headers(dict(self._active_profile().authenticate_headers))
+        if auth_headers:
+            post_kwargs["headers"] = auth_headers
         err_msg: str = None
         try:
             # I did see this fail due to an active directory error on Lennox side.  I saw the same failure in the Burp log for the App and saw that it repeatedly retried
             # until success, so this must be a known / re-occuring issue that they have solved via retries.  When this occurred the call hung for a while, hence there
             # appears to be no reason to sleep between retries.
             for retry in range(0, self.AUTHENTICATE_RETRIES):
-                resp = await self.post(url, data=body)
+                resp = await self.post(url, data=body, **post_kwargs)
                 if resp.status == 200:
                     resp_json = await resp.json()
                     self.message_logger(resp_json)

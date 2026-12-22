@@ -6,7 +6,13 @@ from unittest.mock import patch
 import aiohttp
 import pytest
 
-from lennoxs30api.s30api_async import CERTIFICATE, CLOUD_AUTHENTICATE_URL, s30api_async
+from lennoxs30api.s30api_async import (
+    CERTIFICATE,
+    CLOUD_AUTHENTICATE_URL,
+    CLOUD_PROD4_AUTHENTICATE_URL,
+    LennoxCloudApiVersion,
+    s30api_async,
+)
 from lennoxs30api.s30exception import S30Exception
 
 
@@ -54,6 +60,48 @@ async def test_authenticate_cloud_200():
         assert api.url_authenticate == "https://ic3messaging.myicomfort.com/v1/mobile/authenticate"
         assert kwargs.get("headers") is None
         assert kwargs == {"data": CERTIFICATE}
+
+
+# Request captured from the Lennox Home iPad app (Burp, 2026-12-21, POST /v1/mobile/authenticate).
+# Host, Content-Length and Connection are managed by the HTTP transport and are not compared.
+BURP_AUTHENTICATE_URL = "https://gatewaymobile.prod4.myicomfort.com/v1/mobile/authenticate"
+BURP_AUTHENTICATE_HEADERS = {
+    "Accept": "*/*",
+    "App-Version": "4.75.0033",
+    "Request-Channel": "mobileapp",
+    "App-Os": "ios",
+    "App-Gen-Supported": "u-app",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Language": "en-US;q=1",
+    "Content-Type": "application/json",
+    "User-Agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+    "Device": "tablet",
+    "App-Os-Version": "26.6.1",
+}
+
+
+@pytest.mark.asyncio
+async def test_authenticate_cloud_v2_matches_app_capture():
+    """The V2 (prod4) authenticate request must match the URL, headers and body the app sends"""
+    api = s30api_async(
+        username=None,
+        password=None,
+        app_id="app_id",
+        ip_address=None,
+        cloud_api_version=LennoxCloudApiVersion.V2,
+    )
+    assert api.url_authenticate == CLOUD_PROD4_AUTHENTICATE_URL
+    with patch.object(api, "post") as mock_post:
+        mock_post.return_value = GoodResponse(200)
+        await api.authenticate()
+        assert mock_post.call_count == 1
+        args, kwargs = mock_post.call_args_list[0]
+        assert args == (BURP_AUTHENTICATE_URL,)
+        assert kwargs["data"] == CERTIFICATE
+        sent_headers = kwargs.get("headers") or {}
+        assert {k.lower(): v for k, v in sent_headers.items()} == {
+            k.lower(): v for k, v in BURP_AUTHENTICATE_HEADERS.items()
+        }
 
 
 @pytest.mark.asyncio

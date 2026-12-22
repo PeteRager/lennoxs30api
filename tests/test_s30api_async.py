@@ -343,7 +343,7 @@ async def test_prod4_login_endpoint_and_body():
     assert mock_post.call_args.args[0] == "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
     body = mock_post.call_args.kwargs["data"]
     assert "username=u" in body and "applicationid=app" in body and "grant_type=password" in body
-    assert mock_post.call_args.kwargs["headers"]["app-version"] == "4.70.0123"
+    assert mock_post.call_args.kwargs["headers"]["app-version"] == "4.75.0033"
 
 
 @pytest.mark.asyncio
@@ -353,7 +353,7 @@ async def test_prod4_requestdata_endpoint_and_casing():
         await api.requestDataHelper("sys-1", '"AdditionalParameters":{"JSONPath":"1;/system"}')
     assert mock_post.call_args.args[0] == "https://requestdataapimobile.prod4.myicomfort.com/v1/messages/requestData"
     assert '"MessageType":"RequestData"' in mock_post.call_args.kwargs["data"]
-    assert mock_post.call_args.kwargs["headers"]["device"] == "mobile"
+    assert mock_post.call_args.kwargs["headers"]["device"] == "tablet"
 
 
 @pytest.mark.asyncio
