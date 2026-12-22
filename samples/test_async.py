@@ -1,24 +1,26 @@
 #!/usr/bin/python
 
 from lennoxs30api.s30exception import S30Exception
-from lennoxs30api import lennox_system, lennox_zone, s30api_async
+from lennoxs30api import LennoxCloudApiVersion, lennox_system, lennox_zone, s30api_async
 
 import time
 import logging
+import os
 import sys
 import asyncio
+import getpass
 
 ###### ENIVRONMENT SETUP #####################
-LOG_PATH = "/home/pete"  #  Directoy to stash the log file in
-EMAIL_ADDRESS = "myemail@myemail.com"
-PASSWORD = "mypassword"
+# Directory to stash the log file in. It is git ignored as the log holds account data.
+LOG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".log")
+os.makedirs(LOG_PATH, mode=0o700, exist_ok=True)
 
 
 logFormatter = logging.Formatter("%(asctime)s [%(threadName)-12.12s] [%(levelname)-5.5s]  %(message)s")
 rootLogger = logging.getLogger()
 rootLogger.setLevel(level=logging.DEBUG)
 
-fileHandler = logging.FileHandler("{0}/{1}.log".format(LOG_PATH, "log.txt"))
+fileHandler = logging.FileHandler("{0}/{1}.txt".format(LOG_PATH, "log"))
 fileHandler.setFormatter(logFormatter)
 fileHandler.setLevel(logging.DEBUG)
 rootLogger.addHandler(fileHandler)
@@ -35,7 +37,7 @@ async def cloud_message_pump_task(s30api: s30api_async) -> None:
         await s30api.serverConnect()
         # For each S30 found, initiate the data subscriptions.
         for lsystem in s30api.system_list:
-            s30api.subscribe(lsystem)
+            await s30api.subscribe(lsystem)
     # Catch errors and exit this task.
     except S30Exception as e:
         print("Failed to connect error " + str(e))
@@ -45,10 +47,10 @@ async def cloud_message_pump_task(s30api: s30api_async) -> None:
         try:
             print("Message Pump Awake")
             await s30api.messagePump()
-            await asyncio.sleep(15)
         # Intermittent errors due to Lennox servers, etc, may occur, log and keep pumping.
         except S30Exception as e:
             print("Message pump error " + str(e))
+        await asyncio.sleep(15)
 
 
 # This task periodically polls the API for data and prints it.  These calls are just accessing local state, that
@@ -80,24 +82,23 @@ import functools
 
 class Prompt:
     def __init__(self, loop=None):
-        self.loop = loop or asyncio.get_event_loop()
+        self.loop = loop or asyncio.get_running_loop()
         self.q = asyncio.Queue()
         self.loop.add_reader(sys.stdin, self.got_input)
 
     def got_input(self):
-        asyncio.ensure_future(self.q.put(sys.stdin.readline()), loop=self.loop)
+        self.q.put_nowait(sys.stdin.readline())
 
     async def __call__(self, msg, end="\n", flush=False):
         print(msg, end=end, flush=flush)
         return (await self.q.get()).rstrip("\n")
 
 
-prompt = Prompt()
-raw_input = functools.partial(prompt, end="", flush=True)
-
-
 # This task gets input from the command prompt and executes task.
 async def command_reader_task(s30api):
+    # Created here, inside the running event loop, rather than at import time
+    prompt = Prompt()
+    raw_input = functools.partial(prompt, end="", flush=True)
     while True:
         try:
             input = await raw_input("enter cmd:")
@@ -106,31 +107,34 @@ async def command_reader_task(s30api):
             print("Result [" + res + "]")
             # By default we'll use Zone_1 on the first S30 found
             zone: lennox_zone = None
-            if s30api.system_list != None and len(s30api.system_list) > 0:
+            if s30api.system_list:
                 system: lennox_system = s30api.system_list[0]
                 zone = system.getZone(0)
-                # Zone configuration usually arrives within 5-10 seconds.  In a real program you may wait for it to come in
-                # before really starting up.
+            # Zone configuration usually arrives within 5-10 seconds.  In a real program you may wait for it to come in
+            # before really starting up.
+            if zone is None:
                 print("zone configuration not received, command ignored")
                 continue
-            if res == "cool" or res == "off" or res or "heat":
+            if res in ("cool", "off", "heat"):
                 print("Set HVAC Mode [" + res + "]")
                 cmdres = await zone.setHVACMode(res)
                 print("Command Result [" + str(cmdres) + "]")
-            if res == "circulate" or res == "auto" or res == "on":
+            elif res in ("circulate", "auto", "on"):
                 print("Set Fan Mode [" + res + "]")
                 cmdres = await zone.setFanMode(res)
                 print("Command Result [" + str(cmdres) + "]")
-            if res == "csp":
+            elif res == "csp":
                 par = splits[1]
                 print("Cool Setpoint [" + par + "]")
-                cmdres = await zone.setCoolSPF(par)
+                cmdres = await zone.perform_setpoint(r_csp=int(par))
                 print("Command Result [" + str(cmdres) + "]")
-            if res == "hsp":
+            elif res == "hsp":
                 par = splits[1]
                 print("Heat Setpoint [" + par + "]")
-                cmdres = await zone.setHeatSPF(par)
+                cmdres = await zone.perform_setpoint(r_hsp=int(par))
                 print("Command Result [" + str(cmdres) + "]")
+            else:
+                print("Unknown command [" + res + "]")
         except Exception as e:
             print("Exception " + str(e))
 
@@ -146,9 +150,17 @@ async def multiple_tasks(s30api):
 
 
 def main():
-    s30api = s30api_async(EMAIL_ADDRESS, PASSWORD, None)
-    loop = asyncio.get_event_loop()
-    loop.run_until_complete(multiple_tasks(s30api))
+    email_address = input("Lennox account email: ").strip()
+    password = getpass.getpass("Lennox account password: ")
+    app_id = input("Application id (blank to generate one): ").strip() or None
+    s30api = s30api_async(
+        email_address,
+        password,
+        app_id,
+        pii_message_logs=False,
+        cloud_api_version=LennoxCloudApiVersion.V2,
+    )
+    asyncio.run(multiple_tasks(s30api))
 
 
 if __name__ == "__main__":
