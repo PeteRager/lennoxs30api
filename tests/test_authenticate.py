@@ -6,7 +6,7 @@ from unittest.mock import patch
 import aiohttp
 import pytest
 
-from lennoxs30api.s30api_async import CERTIFICATE, s30api_async
+from lennoxs30api.s30api_async import CERTIFICATE, CLOUD_AUTHENTICATE_URL, s30api_async
 from lennoxs30api.s30exception import S30Exception
 
 
@@ -48,7 +48,12 @@ async def test_authenticate_cloud_200():
         await api.authenticate()
         assert api.authBearerToken == "encodedCertificate"
         assert mock_post.call_count == 1
-        assert mock_post.call_args_list[0][1]["data"] == CERTIFICATE
+        args, kwargs = mock_post.call_args_list[0]
+        # URL is the positional argument; authenticate sends no headers (no Authorization on this call)
+        assert args == (CLOUD_AUTHENTICATE_URL,)
+        assert api.url_authenticate == "https://ic3messaging.myicomfort.com/v1/mobile/authenticate"
+        assert kwargs.get("headers") is None
+        assert kwargs == {"data": CERTIFICATE}
 
 
 @pytest.mark.asyncio
@@ -68,6 +73,10 @@ async def test_authenticate_cloud_400(caplog):
             assert api.authBearerToken is None
             assert mock_post.call_count == api.AUTHENTICATE_RETRIES
             assert len(caplog.records) == api.AUTHENTICATE_RETRIES
+            # Every retry must send the identical request
+            for args, kwargs in mock_post.call_args_list:
+                assert args == (CLOUD_AUTHENTICATE_URL,)
+                assert kwargs == {"data": CERTIFICATE}
 
 
 class BadResponse:

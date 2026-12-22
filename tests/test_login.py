@@ -8,7 +8,7 @@ from unittest.mock import patch
 import aiohttp
 import pytest
 
-from lennoxs30api.s30api_async import s30api_async
+from lennoxs30api.s30api_async import CLOUD_LOGIN_URL, USER_AGENT, s30api_async
 from lennoxs30api.s30exception import (
     EC_COMMS_ERROR,
     EC_LOGIN,
@@ -136,14 +136,22 @@ async def test_login_cloud_200():
         app_id="myapp_id",
         ip_address=None,
     )
+    api.authBearerToken = "Bearer certificate-token"
     with patch.object(api, "post") as mock_post:
         mock_post.return_value = GoodResponse(app_id="myapp_id")
         await api.login()
         assert mock_post.call_count == 1
-        url = mock_post.call_args_list[0][0][0]
-        assert url == api.url_login
-        data = mock_post.call_args_list[0][1]["data"]
-        assert data == "username=pete@rager.com&password=password&grant_type=password&applicationid=myapp_id"
+        args, kwargs = mock_post.call_args_list[0]
+        assert args == (CLOUD_LOGIN_URL,)
+        assert api.url_login == "https://ic3messaging.myicomfort.com/v2/user/login"
+        assert kwargs == {
+            "headers": {
+                "Authorization": "Bearer certificate-token",
+                "Content-Type": "text/plain",
+                "User-Agent": USER_AGENT,
+            },
+            "data": "username=pete@rager.com&password=password&grant_type=password&applicationid=myapp_id",
+        }
 
 
 @pytest.mark.asyncio
