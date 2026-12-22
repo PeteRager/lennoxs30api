@@ -287,12 +287,12 @@ _SSL_CONTEXT = _get_ssl_context()
 class LennoxCloudApiVersion(Enum):
     """Lennox cloud API generation used when connecting to the cloud.
 
-    LEGACY is the default (ic3*/ic* hosts). PROD4 uses the *.prod4.myicomfort.com hosts.
-    The string values can be passed directly, e.g. LennoxCloudApiVersion("prod4").
+    V1 is the default (ic3*/ic* hosts). V2 uses the *.prod4.myicomfort.com hosts.
+    The string values can be passed directly, e.g. LennoxCloudApiVersion("v2").
     """
 
-    LEGACY = "legacy"
-    PROD4 = "prod4"
+    V1 = "v1"
+    V2 = "v2"
 
 
 @dataclass(frozen=True)
@@ -315,7 +315,7 @@ class CloudApiProfile:
     negotiate_enabled: bool
 
 
-LEGACY_PROFILE: Final = CloudApiProfile(
+V1_PROFILE: Final = CloudApiProfile(
     url_authenticate=CLOUD_AUTHENTICATE_URL,
     url_login=CLOUD_LOGIN_URL,
     url_negotiate=CLOUD_NEGOTIATE_URL,
@@ -334,7 +334,7 @@ LEGACY_PROFILE: Final = CloudApiProfile(
     negotiate_enabled=True,
 )
 
-PROD4_PROFILE: Final = CloudApiProfile(
+V2_PROFILE: Final = CloudApiProfile(
     url_authenticate=CLOUD_PROD4_AUTHENTICATE_URL,
     url_login=CLOUD_PROD4_LOGIN_URL,
     url_negotiate=None,
@@ -361,8 +361,8 @@ PROD4_PROFILE: Final = CloudApiProfile(
 )
 
 CLOUD_API_PROFILES: Final[Dict[LennoxCloudApiVersion, CloudApiProfile]] = {
-    LennoxCloudApiVersion.LEGACY: LEGACY_PROFILE,
-    LennoxCloudApiVersion.PROD4: PROD4_PROFILE,
+    LennoxCloudApiVersion.V1: V1_PROFILE,
+    LennoxCloudApiVersion.V2: V2_PROFILE,
 }
 
 
@@ -382,7 +382,7 @@ class s30api_async(object):
         timeout: int = None,
         long_poll_delay: int = None,
         *,
-        cloud_api_version: LennoxCloudApiVersion | str = LennoxCloudApiVersion.LEGACY,
+        cloud_api_version: LennoxCloudApiVersion | str = LennoxCloudApiVersion.V1,
     ):
         """Initialize the API interface.
         username: The user name to login with when using a cloud connection
@@ -393,8 +393,8 @@ class s30api_async(object):
         pii_message_logs: Indicates if personal information should be redacted from the message logs.
         message_debug_logging:  Indicates if messages should be include when debug logging
         message_logging_file:  When specified messages will be logged to this file only.
-        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "legacy"/"prod4").
-        Defaults to LEGACY. Stored as self.cloud_api_version; ignored for Local Connections.
+        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2").
+        Defaults to V1. Stored as self.cloud_api_version; ignored for Local Connections.
         Raises ValueError if the value is not a known version.
         """
         _LOGGER.info("s30api_async init version %s", __version__)
@@ -482,7 +482,7 @@ class s30api_async(object):
     def _active_profile(self) -> CloudApiProfile:
         # LAN connections always use the legacy wire format, cloud uses the selected version
         if self.isLANConnection:
-            return LEGACY_PROFILE
+            return V1_PROFILE
         return CLOUD_API_PROFILES[self.cloud_api_version]
 
     def _cloud_headers(self, headers: Dict[str, str]) -> Dict[str, str]:

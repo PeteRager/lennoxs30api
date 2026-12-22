@@ -11,7 +11,8 @@ import pytest
 from lennoxs30api.s30api_async import (
     CLOUD_API_PROFILES,
     LennoxCloudApiVersion,
-    PROD4_PROFILE,
+    V1_PROFILE,
+    V2_PROFILE,
     s30api_async,
 )
 from lennoxs30api.s30exception import S30Exception, EC_COMMS_ERROR
@@ -254,17 +255,17 @@ async def test_get(api: s30api_async):
 
 def test_cloud_urls_follow_selected_version():
     legacy = s30api_async(username="u", password="p", app_id="app", ip_address=None)
-    assert legacy.url_retrieve == CLOUD_API_PROFILES[LennoxCloudApiVersion.LEGACY].url_retrieve
+    assert legacy.url_retrieve == CLOUD_API_PROFILES[LennoxCloudApiVersion.V1].url_retrieve
     assert legacy.url_retrieve.startswith("https://icretrieveapi.myicomfort.com/")
-    prod4 = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="prod4")
-    assert prod4.url_retrieve == PROD4_PROFILE.url_retrieve
+    prod4 = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v2")
+    assert prod4.url_retrieve == V2_PROFILE.url_retrieve
     assert prod4.url_retrieve.startswith("https://retrieveapimobile.prod4.myicomfort.com/")
     assert prod4.url_negotiate is None
 
 
 @pytest.mark.asyncio
-async def test_negotiate_skipped_for_prod4():
-    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="prod4")
+async def test_negotiate_skipped_for_v2():
+    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v2")
     with patch.object(api, "get") as mock_get:
         await api.negotiate()
         mock_get.assert_not_called()
@@ -287,7 +288,7 @@ class _FakeResponse:
 
 
 def _prod4_api() -> s30api_async:
-    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="prod4")
+    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v2")
     api.loginBearerToken = "bearer"
     return api
 
@@ -297,13 +298,13 @@ def _prod4_api() -> s30api_async:
     "version, expected_url, expected_params, expect_prod4_headers",
     [
         (
-            "legacy",
+            "v1",
             "https://icretrieveapi.myicomfort.com/v1/messages/retrieve",
             {"Direction": "Oldest-to-Newest", "MessageCount": "10", "StartTime": "1", "LongPollingTimeout": "0"},
             False,
         ),
         (
-            "prod4",
+            "v2",
             "https://retrieveapimobile.prod4.myicomfort.com/v1/messages/retrieve",
             {"direction": "Oldest-to-Newest", "messageCount": "10", "startTime": "1", "LongPollingTimeout": "15"},
             True,
