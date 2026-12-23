@@ -103,7 +103,7 @@ async def test_request_data_helper_cloud_v2_headers_match_app_capture():
     api = s30api_async(
         username="user@example.com",
         password=None,
-        app_id="mapp0645234745347963780",
+        app_id="mapp0123456789012345678",
         ip_address=None,
         cloud_api_version=LennoxCloudApiVersion.V2,
     )

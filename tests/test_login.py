@@ -182,13 +182,13 @@ async def test_login_cloud_v2_matches_app_capture():
     api: s30api_async = s30api_async(
         username="user@example.com",
         password="p@ss&word",
-        app_id="mapp0645234745347963780",
+        app_id="mapp0123456789012345678",
         ip_address=None,
         cloud_api_version=LennoxCloudApiVersion.V2,
     )
     api.authBearerToken = "Bearer certificate-token"
     with patch.object(api, "post") as mock_post:
-        mock_post.return_value = GoodResponse(app_id="mapp0645234745347963780")
+        mock_post.return_value = GoodResponse(app_id="mapp0123456789012345678")
         await api.login()
     args, kwargs = mock_post.call_args_list[0]
     assert args == (APP_LOGIN_URL,)
@@ -204,7 +204,7 @@ async def test_login_cloud_v2_matches_app_capture():
         "username": ["user@example.com"],
         "password": ["p@ss&word"],
         "grant_type": ["password"],
-        "applicationid": ["mapp0645234745347963780"],
+        "applicationid": ["mapp0123456789012345678"],
     }
 
 
