@@ -1,0 +1,34 @@
+# Version 0.3.0
+
+## Lennox V2 cloud API
+
+Lennox has moved its mobile cloud API to new hosts. The old hosts still answer `200 OK`, but on affected accounts no data arrives, see [#101](https://github.com/PeteRager/lennoxs30api/issues/101).
+
+This release adds support for the new API. It is opt in, the default is still `v1`:
+
+```python
+api = s30api_async(email, password, app_id, cloud_api_version="v2")
+```
+
+- `cloud_api_version` accepts `"v1"`, `"v2"` or a `LennoxCloudApiVersion`. Any other value raises `ValueError`.
+- Local (LAN) connections are not affected by this setting.
+- The V2 cloud answers message retrieve requests at once, even with `long_poll_delay` set. How often you call `messagePump()` decides how quickly changes show up.
+
+## Changes in behavior
+
+- **Default app id.** When `app_id` is `None`, a fixed id is now used for each connection type (LAN, cloud V1 and cloud V2). Before, a new id was generated on every run. Keep the id stable for a given system. Clients that share an account and run at the same time should each pass their own id.
+- **Cloud setup waits for equipment.** `config_complete()` on a cloud connection now also requires the controller equipment, for both V1 and V2. This fixes callers setting up devices before the equipment data has arrived ([lennoxs30#432](https://github.com/PeteRager/lennoxs30/issues/432)).
+- **Late reminders.** A system now runs its update callbacks with `reminders` when a reminder appears or becomes usable.
+- **No session.** Calls made before connecting or after shutdown now raise `S30Exception` with `EC_COMMS_ERROR`, instead of `AttributeError`.
+
+## Diagnostics
+
+- The registered and called URLs are logged, along with the status and message count of each message retrieve.
+
+## Development
+
+- The async sample uses the V2 cloud API, prompts for credentials and writes its log to the ignored `.log/` directory.
+- The simulator can delay BLE data for testing.
+- Added tests for the exact cloud requests, and `pytest` now runs without extra flags.
+
+**Full Changelog**: https://github.com/PeteRager/lennoxs30api/compare/0.2.27...0.3.0
