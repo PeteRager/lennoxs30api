@@ -417,7 +417,7 @@ class s30api_async(object):
         app_id: str,
         ip_address: str = None,
         protocol: str = "https",
-        pii_message_logs=True,
+        pii_message_logs=False,
         message_debug_logging=True,
         message_logging_file=None,
         timeout: int = None,
@@ -433,7 +433,8 @@ class s30api_async(object):
         share an account and run at the same time should each pass their own stable id.
         ip_address: The ip_address to connect to when using Local Connection.  None if using a Cloud Connection
         protocol: The protocol to use.  Set to http when using the simulator, else should be https
-        pii_message_logs: Indicates if personal information should be redacted from the message logs.
+        pii_message_logs: When True, personal information and tokens are left in the message logs.  By default (False)
+        they are redacted.
         message_debug_logging:  Indicates if messages should be include when debug logging
         message_logging_file:  When specified messages will be logged to this file only.
         cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2").

@@ -62,11 +62,12 @@ class MessageLogger(object):
 
     def remove_redacted_fields(self, log_message):
         """Removes redacted fields from messages"""
+        if isinstance(log_message, list):
+            return [self.remove_redacted_fields(i) for i in log_message]
+        if not isinstance(log_message, dict):
+            return log_message
         for k, v in log_message.items():
-            if isinstance(v, dict):
-                log_message[k] = self.remove_redacted_fields(v)
-            elif isinstance(v, list):
-                log_message[k] = [self.remove_redacted_fields(i) for i in v]
+            log_message[k] = self.remove_redacted_fields(v)
         for field in self.redacted_fields:
             if field in log_message:
                 log_message[field] = REDACTED

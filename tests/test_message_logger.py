@@ -6,6 +6,7 @@ import json
 import timeit
 
 from lennoxs30api.message_logger import REDACTED, MessageLogger
+from lennoxs30api.s30api_async import s30api_async
 from tests.conftest import loadfile
 
 
@@ -91,6 +92,16 @@ def test_logging_remove_redacted(caplog):
         user_token = msg["ServerAssignedRoot"]["serverAssigned"]["security"]["userToken"]
         assert user_token["encoded"] != REDACTED
         assert user_token["refreshToken"] != REDACTED
+
+
+def test_api_redacts_by_default(caplog):
+    """The API redacts unless told otherwise, including messages holding lists of plain values"""
+    api = s30api_async("user", "password", None)
+    msg = {"status": {"scheduleExceptionIds": [1, 2]}, "security": [{"encoded": "bearer secret"}]}
+    with caplog.at_level(logging.DEBUG):
+        caplog.clear()
+        api.message_logger(msg)
+    assert json.loads(caplog.messages[0]) == {"status": {"scheduleExceptionIds": [1, 2]}, "security": [{"encoded": REDACTED}]}
 
 
 def test_logging_redacted_performance(caplog):
