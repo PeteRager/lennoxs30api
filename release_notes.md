@@ -16,6 +16,7 @@ api = s30api_async(email, password, app_id, cloud_api_version="v2")
 
 ## Changes in behavior
 
+- **Message logs are redacted by default.** `pii_message_logs` now defaults to `False`, so tokens, addresses and similar fields are redacted. Pass `True` for the old behavior. Redaction also no longer fails on a message that holds a list of plain values.
 - **Default app id.** When `app_id` is `None`, a fixed id is now used for each connection type (LAN, cloud V1 and cloud V2). Before, a new id was generated on every run. Keep the id stable for a given system. Clients that share an account and run at the same time should each pass their own id.
 - **Cloud setup waits for equipment.** `config_complete()` on a cloud connection now also requires the controller equipment, for both V1 and V2. This fixes callers setting up devices before the equipment data has arrived ([lennoxs30#432](https://github.com/PeteRager/lennoxs30/issues/432)).
 - **Late reminders.** A system now runs its update callbacks with `reminders` when a reminder appears or becomes usable.

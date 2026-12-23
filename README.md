@@ -46,7 +46,6 @@ async def main():
         "your-password",
         None,  # app_id, None uses the library default, see "Application id"
         cloud_api_version="v2",
-        pii_message_logs=False,
     )
     try:
         await api.serverConnect()
@@ -223,7 +222,7 @@ s30api_async(username, password, app_id, ip_address=None, ...)
 | `app_id`                |           | See [Application id](#application-id)                             |
 | `ip_address`            | `None`    | Thermostat address for a local connection, `None` for the cloud   |
 | `protocol`              | `"https"` | Use `"http"` with the simulator                                   |
-| `pii_message_logs`      | `True`    | `True` logs messages unredacted, `False` redacts sensitive fields |
+| `pii_message_logs`      | `False`   | `True` turns off redaction of private data in message logs        |
 | `message_debug_logging` | `True`    | Log messages at debug level                                       |
 | `message_logging_file`  | `None`    | Write messages to this file instead                               |
 | `timeout`               | `300`     | HTTP timeout in seconds                                           |
@@ -236,7 +235,9 @@ s30api_async(username, password, app_id, ip_address=None, ...)
 
 The library uses standard Python `logging`.
 
-**Debug logs contain private data. By default they include your login tokens.** Pass `pii_message_logs=False` to redact tokens, addresses and similar fields. Even then your email address still appears in message and sender ids. Review a log before you share it, and do not post logs publicly. Your password is not logged.
+**Debug logs contain private data.** Tokens, addresses and similar fields are redacted from logged messages by default. Your email address still appears in message and sender ids, and some error messages can contain private data. Review a log before you share it, and do not post logs publicly. Your password is not logged.
+
+`pii_message_logs=True` turns redaction off. The log then includes your login tokens.
 
 ## Sample programs
 
@@ -292,7 +293,7 @@ Open an [issue](https://github.com/PeteRager/lennoxs30api/issues) or send a pull
 
 - The library version and thermostat model
 - Local or cloud, and the cloud API version
-- A debug log made with `pii_message_logs=False`, after reviewing it
+- A debug log, after reviewing it
 - Code that reproduces the problem, if you can
 
 ## License
