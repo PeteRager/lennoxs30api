@@ -9,6 +9,9 @@ import logging
 from unittest.mock import AsyncMock, patch
 import pytest
 from lennoxs30api.s30api_async import (
+    APPLICATION_ID,
+    APPLICATION_ID_LAN,
+    APPLICATION_ID_V2,
     CLOUD_API_PROFILES,
     LennoxCloudApiVersion,
     V1_PROFILE,
@@ -251,6 +254,24 @@ async def test_get(api: s30api_async):
         assert api.metrics.http_2xx_cnt == 0
         assert api.metrics.http_4xx_cnt == 1
         assert api.metrics.error_count == 1
+
+
+@pytest.mark.parametrize(
+    "ip_address, version, expected",
+    [
+        (None, "v1", APPLICATION_ID),
+        (None, "v2", APPLICATION_ID_V2),
+        ("10.0.0.1", "v1", APPLICATION_ID_LAN),
+        ("10.0.0.1", "v2", APPLICATION_ID_LAN),
+    ],
+)
+def test_default_app_id_is_stable_per_connection_type(ip_address, version, expected):
+    def make(app_id):
+        return s30api_async(username="u", password="p", app_id=app_id, ip_address=ip_address, cloud_api_version=version)
+
+    assert make(None)._applicationid == expected
+    assert make(None)._applicationid == expected
+    assert make("mine")._applicationid == "mine"
 
 
 def test_cloud_urls_follow_selected_version():

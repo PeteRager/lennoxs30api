@@ -28,7 +28,6 @@ v0.2.0 - Initial Release
 
 from __future__ import annotations
 
-from datetime import datetime
 from dataclasses import dataclass
 from enum import Enum
 import logging
@@ -264,8 +263,14 @@ LENNOX_HSPC_CSPC_SEP_DEFAULT = 1.5
 # So what I did is made a single change to one of the digits and i am getting data AND i get updates to both phone and this application
 # Because the topic also contains e-mail this has a chance to work, but running this program more the once using the same account and email will result in missed messages
 #
-# So, we do need a mechanism to generate a unique APPLICATION_ID that does work reliably.
+# Keep the id stable for a given HVAC system, do not create a new one per run.  We suspect there are a limited number of
+# subscriber slots (unproven, see issue #101), and once they are used up a new id receives nothing.  So when the caller
+# does not pass an id, a fixed default is used for each connection type.
 APPLICATION_ID = "mapp079372367644467046827099"
+# Default for cloud V2, in the 19 digit format used by the iOS app on an iPad
+APPLICATION_ID_V2 = "mapp0061224551791522029"
+# Default for Local Connections
+APPLICATION_ID_LAN = "local"
 
 # This appears to be a certificate that is installed as part of the App.  The same cert was presented from both Android and IOS apps.  Fortunately it is being passed; rather than used by the app to encrypt a request.
 CERTIFICATE = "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"
@@ -314,6 +319,8 @@ class CloudApiProfile:
     url_requestdata: str
     url_publish: str
     url_logout: str
+    # Used when the caller does not pass an app_id
+    default_app_id: str
     # Headers sent on every cloud call in addition to the common ones
     extra_headers: Dict[str, str]
     # Additional headers sent only on the authenticate call (merged with extra_headers)
@@ -338,6 +345,7 @@ V1_PROFILE: Final = CloudApiProfile(
     url_requestdata=CLOUD_REQUESTDATA_URL,
     url_publish=CLOUD_PUBLISH_URL,
     url_logout=CLOUD_LOGOUT_URL,
+    default_app_id=APPLICATION_ID,
     extra_headers={},
     authenticate_headers={},
     api_headers={},
@@ -361,6 +369,7 @@ V2_PROFILE: Final = CloudApiProfile(
     url_requestdata=CLOUD_PROD4_REQUESTDATA_URL,
     url_publish=CLOUD_PROD4_PUBLISH_URL,
     url_logout=CLOUD_PROD4_LOGOUT_URL,
+    default_app_id=APPLICATION_ID_V2,
     extra_headers={
         "app-gen-supported": "u-app",
         "app-os": "ios",
@@ -419,7 +428,9 @@ class s30api_async(object):
         """Initialize the API interface.
         username: The user name to login with when using a cloud connection
         password: The password of the user to login with when using a cloud connection
-        app_id: The unique application id to use to create a message subscription
+        app_id: The application id that identifies this client's message subscription.  Keep it stable for a given
+        HVAC system.  When None a fixed default for the connection type is used (LAN, V1 and V2 differ).  Clients that
+        share an account and run at the same time should each pass their own stable id.
         ip_address: The ip_address to connect to when using Local Connection.  None if using a Cloud Connection
         protocol: The protocol to use.  Set to http when using the simulator, else should be https
         pii_message_logs: Indicates if personal information should be redacted from the message logs.
@@ -438,17 +449,15 @@ class s30api_async(object):
         self.timeout: int = 300 if timeout is None else timeout
         self.long_poll_delay: int = 15 if long_poll_delay is None else long_poll_delay
         self.cloud_api_version: LennoxCloudApiVersion = LennoxCloudApiVersion(cloud_api_version)
-        # Generate a unique app id, following the existing formatting
         if app_id is None:
-            dt = datetime.now()
-            epoch_time = dt.strftime("%Y%m%d%H%M%S")
-            appPrefix = APPLICATION_ID[: len(APPLICATION_ID) - len(epoch_time)]
-            app_id = appPrefix + epoch_time
-            self._applicationid: str = app_id
-            _LOGGER.info(f"__init__  generating unique applicationId [{self._applicationid}]")
+            if ip_address is None:
+                app_id = CLOUD_API_PROFILES[self.cloud_api_version].default_app_id
+            else:
+                app_id = APPLICATION_ID_LAN
+            _LOGGER.info(f"__init__ using default applicationId [{app_id}]")
         else:
-            self._applicationid: str = app_id
-            _LOGGER.info(f"__init__ using provided applicationId [{self._applicationid}]")
+            _LOGGER.info(f"__init__ using provided applicationId [{app_id}]")
+        self._applicationid: str = app_id
         if ip_address is None:
             self.isLANConnection = False
             self.ssl = True

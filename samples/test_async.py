@@ -152,7 +152,7 @@ async def multiple_tasks(s30api):
 def main():
     email_address = input("Lennox account email: ").strip()
     password = getpass.getpass("Lennox account password: ")
-    app_id = input("Application id (blank to generate one): ").strip() or None
+    app_id = input("Application id (blank to use the library default): ").strip() or None
     s30api = s30api_async(
         email_address,
         password,
