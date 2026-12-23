@@ -9,6 +9,8 @@ downloads
 eggs
 parts
 log.txt.log
+# Run logs and traffic captures hold credentials and personal data
+.log/
 *.egg-info
 *.tmp
 lib

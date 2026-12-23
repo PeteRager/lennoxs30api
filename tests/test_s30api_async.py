@@ -8,7 +8,16 @@
 import logging
 from unittest.mock import AsyncMock, patch
 import pytest
-from lennoxs30api.s30api_async import s30api_async
+from lennoxs30api.s30api_async import (
+    APPLICATION_ID,
+    APPLICATION_ID_LAN,
+    APPLICATION_ID_V2,
+    CLOUD_API_PROFILES,
+    LennoxCloudApiVersion,
+    V1_PROFILE,
+    V2_PROFILE,
+    s30api_async,
+)
 from lennoxs30api.s30exception import S30Exception, EC_COMMS_ERROR
 
 
@@ -112,11 +121,13 @@ async def test_create_session(api: s30api_async):
 
 @pytest.mark.asyncio
 async def test_server_connect(api: s30api_async):
-    with patch.object(api, "_close_session") as mock_close_session, patch.object(
-        api, "_create_session"
-    ) as mock_create_session, patch.object(api, "authenticate") as mock_authenticate, patch.object(
-        api, "login"
-    ) as mock_login, patch.object(api, "negotiate") as mock_negotiate:
+    with (
+        patch.object(api, "_close_session") as mock_close_session,
+        patch.object(api, "_create_session") as mock_create_session,
+        patch.object(api, "authenticate") as mock_authenticate,
+        patch.object(api, "login") as mock_login,
+        patch.object(api, "negotiate") as mock_negotiate,
+    ):
         api.metrics.last_reconnect_time = None
         await api.serverConnect()
         mock_close_session.assert_called_once()
@@ -243,3 +254,164 @@ async def test_get(api: s30api_async):
         assert api.metrics.http_2xx_cnt == 0
         assert api.metrics.http_4xx_cnt == 1
         assert api.metrics.error_count == 1
+
+
+@pytest.mark.parametrize(
+    "ip_address, version, expected",
+    [
+        (None, "v1", APPLICATION_ID),
+        (None, "v2", APPLICATION_ID_V2),
+        ("10.0.0.1", "v1", APPLICATION_ID_LAN),
+        ("10.0.0.1", "v2", APPLICATION_ID_LAN),
+    ],
+)
+def test_default_app_id_is_stable_per_connection_type(ip_address, version, expected):
+    def make(app_id):
+        return s30api_async(username="u", password="p", app_id=app_id, ip_address=ip_address, cloud_api_version=version)
+
+    assert make(None)._applicationid == expected
+    assert make(None)._applicationid == expected
+    assert make("mine")._applicationid == "mine"
+
+
+def test_unknown_cloud_api_version_is_rejected():
+    with pytest.raises(ValueError):
+        s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v3")
+
+
+def test_cloud_urls_follow_selected_version():
+    legacy = s30api_async(username="u", password="p", app_id="app", ip_address=None)
+    assert legacy.url_retrieve == CLOUD_API_PROFILES[LennoxCloudApiVersion.V1].url_retrieve
+    assert legacy.url_retrieve.startswith("https://icretrieveapi.myicomfort.com/")
+    prod4 = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v2")
+    assert prod4.url_retrieve == V2_PROFILE.url_retrieve
+    assert prod4.url_retrieve.startswith("https://retrieveapimobile.prod4.myicomfort.com/")
+    assert prod4.url_negotiate is None
+
+
+@pytest.mark.asyncio
+async def test_negotiate_skipped_for_v2():
+    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v2")
+    with patch.object(api, "get") as mock_get:
+        await api.negotiate()
+        mock_get.assert_not_called()
+
+
+class _FakeResponse:
+    """Minimal aiohttp response stand-in"""
+
+    def __init__(self, status=200, text="", json_body=None):
+        self.status = status
+        self.content_length = 0
+        self._text = text
+        self._json = json_body
+
+    async def text(self):
+        return self._text
+
+    async def json(self):
+        return self._json
+
+
+def _prod4_api() -> s30api_async:
+    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v2")
+    api.loginBearerToken = "bearer"
+    return api
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "version, expected_url, expected_params, expect_prod4_headers",
+    [
+        (
+            "v1",
+            "https://icretrieveapi.myicomfort.com/v1/messages/retrieve",
+            {"Direction": "Oldest-to-Newest", "MessageCount": "10", "StartTime": "1", "LongPollingTimeout": "0"},
+            False,
+        ),
+        (
+            "v2",
+            "https://retrieveapimobile.prod4.myicomfort.com/v1/messages/retrieve",
+            {"direction": "Oldest-to-Newest", "messageCount": "10", "startTime": "1", "LongPollingTimeout": "15"},
+            True,
+        ),
+    ],
+)
+async def test_retrieve_params_and_headers_by_version(version, expected_url, expected_params, expect_prod4_headers):
+    api = s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version=version)
+    api.loginBearerToken = "bearer"
+    with patch.object(api, "get", new=AsyncMock(return_value=_FakeResponse(text='{"messages": []}'))) as mock_get:
+        await api.messagePump()
+    assert mock_get.call_args.args[0] == expected_url
+    assert mock_get.call_args.kwargs["params"] == expected_params
+    headers = mock_get.call_args.kwargs["headers"]
+    assert ("app-version" in headers) is expect_prod4_headers
+
+
+@pytest.mark.asyncio
+async def test_prod4_authenticate_endpoint():
+    api = _prod4_api()
+    body = {"serverAssigned": {"security": {"certificateToken": {"encoded": "tok"}}}}
+    with patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(json_body=body))) as mock_post:
+        await api.authenticate()
+    assert mock_post.call_args.args[0] == "https://gatewaymobile.prod4.myicomfort.com/v1/mobile/authenticate"
+    assert api.authBearerToken == "tok"
+
+
+@pytest.mark.asyncio
+async def test_prod4_login_endpoint_and_body():
+    api = _prod4_api()
+    with (
+        patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(json_body={}))) as mock_post,
+        patch.object(api, "process_login_response"),
+    ):
+        await api.login()
+    assert mock_post.call_args.args[0] == "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
+    body = mock_post.call_args.kwargs["data"]
+    assert "username=u" in body and "applicationid=app" in body and "grant_type=password" in body
+    assert mock_post.call_args.kwargs["headers"]["app-version"] == "4.75.0033"
+
+
+@pytest.mark.asyncio
+async def test_prod4_requestdata_endpoint_and_casing():
+    api = _prod4_api()
+    with patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(json_body={"code": 1}))) as mock_post:
+        await api.requestDataHelper("sys-1", '"AdditionalParameters":{"JSONPath":"1;/system"}')
+    assert mock_post.call_args.args[0] == "https://requestdataapimobile.prod4.myicomfort.com/v1/messages/requestData"
+    assert '"MessageType":"RequestData"' in mock_post.call_args.kwargs["data"]
+    assert mock_post.call_args.kwargs["headers"]["device"] == "tablet"
+
+
+PROD4_POST_HEADERS = {
+    "Authorization": "bearer",
+    "Content-Type": "application/json",
+    "app-gen-supported": "u-app",
+    "app-os": "ios",
+    "app-os-version": "26.6.1",
+    "app-version": "4.75.0033",
+    "device": "tablet",
+    "request-channel": "mobileapp",
+    "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+    "accept": "*/*",
+    "accept-language": "en-US;q=1",
+    "accept-encoding": "gzip, deflate",
+}
+
+
+@pytest.mark.asyncio
+async def test_prod4_publish_endpoint():
+    api = _prod4_api()
+    with patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(text='{"code":1,"message":"ok"}'))) as mock_post:
+        await api.publishMessageHelper("sys-1", '"Data":{}')
+    assert mock_post.call_args.args[0] == "https://publishapimobile.prod4.myicomfort.com/v1/messages/publish"
+    assert mock_post.call_args.kwargs["headers"] == PROD4_POST_HEADERS
+
+
+@pytest.mark.asyncio
+async def test_prod4_logout_endpoint():
+    api = _prod4_api()
+    with patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(status=200))) as mock_post:
+        await api.logout()
+    assert mock_post.call_args.args[0] == "https://gatewaymobile.prod4.myicomfort.com/v1/user/logout"
+    assert mock_post.call_args.kwargs["headers"] == PROD4_POST_HEADERS
+    assert mock_post.call_args.kwargs["data"] is None

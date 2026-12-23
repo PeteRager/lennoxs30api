@@ -9,6 +9,7 @@ import pytest
 from lennoxs30api.s30api_async import (
     CLOUD_REQUESTDATA_URL,
     USER_AGENT,
+    LennoxCloudApiVersion,
     lennox_system,
     s30api_async,
 )
@@ -94,6 +95,37 @@ async def test_request_data_helper_cloud_request(api: s30api_async):
                 + '","AdditionalParameters":{"JSONPath":"1;/system"}}'
             ),
         )
+
+
+@pytest.mark.asyncio
+async def test_request_data_helper_cloud_v2_headers_match_app_capture():
+    """V2 (prod4) requestData sends the same headers as the app's captured traffic"""
+    api = s30api_async(
+        username="user@example.com",
+        password=None,
+        app_id="mapp0123456789012345678",
+        ip_address=None,
+        cloud_api_version=LennoxCloudApiVersion.V2,
+    )
+    api.loginBearerToken = "bearer user-token"
+    with patch.object(api, "post") as mock_post, patch.object(api, "getNewMessageID", return_value="msg-id"):
+        mock_post.return_value = GoodResponse(status=200, app_id=api._applicationid)
+        await api.requestDataHelper("0000000-0000-0000-0000-000000000001", '"AdditionalParameters":{"JSONPath":"1;/system"}')
+    _, kwargs = mock_post.call_args_list[0]
+    assert {k.lower(): v for k, v in kwargs["headers"].items()} == {
+        "authorization": "bearer user-token",
+        "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+        "accept": "*/*",
+        "accept-language": "en-US;q=1",
+        "accept-encoding": "gzip, deflate",
+        "content-type": "application/json",
+        "app-gen-supported": "u-app",
+        "app-os": "ios",
+        "app-os-version": "26.6.1",
+        "app-version": "4.75.0033",
+        "device": "tablet",
+        "request-channel": "mobileapp",
+    }
 
 
 @pytest.mark.asyncio
