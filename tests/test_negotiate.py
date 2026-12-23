@@ -1,7 +1,8 @@
 """Tests the cloud negotiate sequence"""
 
 # pylint: disable=protected-access
-from unittest.mock import call, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
+import logging
 import pytest
 import aiohttp
 from lennoxs30api.s30api_async import (
@@ -43,7 +44,31 @@ class GoodResponse:
 
 
 @pytest.mark.asyncio
-async def test_negotiate_200():
+async def test_negotiate_debug_log_omits_login_token(caplog):
+    """The called negotiate URL is logged without its query string, which carries the login token"""
+    api = s30api_async(username="rager", password=None, app_id="myapp_id", ip_address=None)
+    api.loginToken = "ABCDEF"
+    api._session = MagicMock()
+    api._session.get = AsyncMock(return_value=GoodResponse(200))
+    with caplog.at_level(logging.DEBUG, logger="lennoxs30api.s30api_async"):
+        await api.negotiate()
+    assert "get url [" + CLOUD_NEGOTIATE_URL + "]" in caplog.text
+    assert "ABCDEF" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_negotiate_error_message_omits_login_token():
+    """The negotiate failure message does not include the login token"""
+    api = s30api_async(username="rager", password=None, app_id="myapp_id", ip_address=None)
+    api.loginToken = "ABCDEF"
+    api._session = MagicMock()
+    api._session.get = AsyncMock(return_value=GoodResponse(500))
+    with pytest.raises(S30Exception) as exc:
+        await api.negotiate()
+    assert exc.value.error_code == EC_NEGOTIATE
+    assert "ABCDEF" not in exc.value.message
+    assert CLOUD_NEGOTIATE_URL in exc.value.message
+
     """Test negotiate with http 200 response"""
     api = s30api_async(username="rager", password=None, app_id="myapp_id", ip_address=None)
     api.loginToken = "ABCDEF"

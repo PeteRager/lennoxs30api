@@ -36,7 +36,7 @@ import json
 import uuid
 import ssl
 from typing import Dict, Final, List, Optional
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from aiohttp import ClientTimeout, ClientSession
 
@@ -284,6 +284,14 @@ def _get_ssl_context() -> ssl.SSLContext:
 _SSL_CONTEXT = _get_ssl_context()
 
 
+def _url_without_query(url: str) -> str:
+    # The negotiate URL carries the login token in its query string, so only scheme, host and path are logged.
+    if not url:
+        return url
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
 class LennoxCloudApiVersion(Enum):
     """Lennox cloud API generation used when connecting to the cloud.
 
@@ -474,6 +482,18 @@ class s30api_async(object):
         self.url_requestdata: str = profile.url_requestdata
         self.url_publish: str = profile.url_publish
         self.url_logout: str = profile.url_logout
+        _LOGGER.info(
+            "registered urls connection [cloud] cloud_api_version [%s] authenticate [%s] login [%s] negotiate [%s] "
+            "retrieve [%s] requestdata [%s] publish [%s] logout [%s]",
+            self.cloud_api_version.value,
+            self.url_authenticate,
+            self.url_login,
+            self.url_negotiate,
+            self.url_retrieve,
+            self.url_requestdata,
+            self.url_publish,
+            self.url_logout,
+        )
 
     def set_url_protocol(self, url: str) -> str:
         if self._protocol == "https":
@@ -491,6 +511,14 @@ class s30api_async(object):
         self.url_requestdata: str = self.set_url_protocol(f"https://{self.ip}/Messages/RequestData")
         self.url_publish: str = self.set_url_protocol(f"https://{self.ip}/Messages/Publish")
         self.url_logout: str = self.set_url_protocol(f"https://{self.ip}/Endpoints/{self._applicationid}/Disconnect")
+        _LOGGER.info(
+            "registered urls connection [LAN] login [%s] retrieve [%s] requestdata [%s] publish [%s] logout [%s]",
+            self.url_login,
+            self.url_retrieve,
+            self.url_requestdata,
+            self.url_publish,
+            self.url_logout,
+        )
 
     def getClientId(self) -> str:
         if self.isLANConnection is True:
@@ -668,6 +696,7 @@ class s30api_async(object):
         if data is not None:
             self.metrics.inc_send_count(len(data))
         session = self._get_session()
+        _LOGGER.debug("post url [%s]", _url_without_query(url))
         resp = await session.post(url, headers=headers, data=data, ssl=self.ssl)
         self.metrics.inc_receive_count()
         self.metrics.process_http_code(resp.status)
@@ -678,6 +707,7 @@ class s30api_async(object):
         if self.isLANConnection:
             headers = None
         session = self._get_session()
+        _LOGGER.debug("get url [%s] params [%s]", _url_without_query(url), params)
         resp = await session.get(url, headers=headers, params=params, ssl=self.ssl)
         self.metrics.process_http_code(resp.status)
         self.metrics.inc_receive_count()
@@ -796,7 +826,7 @@ class s30api_async(object):
             resp = await self.get(url)
             if resp.status != 200:
                 txt = await resp.text()
-                err_msg = f"negotiate failed response code [{resp.status}] text [{txt}] url [{url}]"
+                err_msg = f"negotiate failed response code [{resp.status}] text [{txt}] url [{_url_without_query(url)}]"
                 _LOGGER.error(err_msg)
                 raise S30Exception(err_msg, EC_NEGOTIATE, 1)
             resp_json = await resp.json()
@@ -913,13 +943,16 @@ class s30api_async(object):
                     _LOGGER.exception("messagePump - JSON decode error - message to follow")
                     _LOGGER.error(resp_txt)
                     raise S30Exception("messagePump failed due to JSON decode error", EC_COMMS_ERROR, 8) from e
-                if len(resp_json["messages"]) == 0:
+                message_count = len(resp_json["messages"])
+                _LOGGER.debug("messagePump status [%s] messages [%s]", resp.status, message_count)
+                if message_count == 0:
                     return False
                 self.message_logger(resp_json)
                 for message in resp_json["messages"]:
                     # This method does not throw exceptions.
                     self.processMessage(message)
             elif resp.status == 204:
+                _LOGGER.debug("messagePump status [204] messages [0]")
                 return False
             else:
                 err_msg = f"messagePump response http_code [{resp.status}]"

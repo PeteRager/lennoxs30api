@@ -93,7 +93,7 @@ async def test_client_connection_error(api: s30api_async, caplog):
         assert e.error_code == EC_COMMS_ERROR
         assert "0.0.0.0" in e.message
         assert "8888" in e.message
-        assert len(caplog.records) == 0
+        assert [r for r in caplog.records if r.levelno > logging.DEBUG] == []
         assert api.metrics.client_response_errors == 1
         assert api.metrics.server_disconnects == 0
         assert api.metrics.error_count == 1
@@ -121,7 +121,7 @@ async def test_client_http_204(api: s30api_async, caplog):
             caplog.clear()
             result = await api.messagePump()
             assert result is False
-            assert len(caplog.records) == 0
+            assert [r for r in caplog.records if r.levelno > logging.DEBUG] == []
 
 
 @pytest.mark.asyncio
