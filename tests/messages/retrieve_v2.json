@@ -1,0 +1,69 @@
+{
+  "messages": [
+    {
+      "MessageId": "639335736058067074|00000000-0000-0000-0000-000000000001",
+      "SenderId": "0000000-0000-0000-0000-000000000001",
+      "PlantEnabledLCC": false,
+      "TargetID": "myapp_id_user@example.com",
+      "MessageType": "PropertyChange",
+      "Data": {
+        "system": {
+          "publisher": { "publisherName": "lcc" },
+          "config": {
+            "name": "Test House",
+            "temperatureUnit": "F",
+            "options": { "productType": "S30", "indoorUnitType": "air handler", "outdoorUnitType": "air conditioner" }
+          }
+        },
+        "zones": [
+          {
+            "id": 0,
+            "publisher": { "publisherName": "unknown" },
+            "config": { "name": "Zone 1", "scheduleId": 16, "coolingOption": true, "heatingOption": false, "minCsp": 60, "maxCsp": 99 },
+            "status": {
+              "temperature": 52,
+              "temperatureC": 11,
+              "temperatureStatus": "good",
+              "humidity": 50,
+              "humidityStatus": "good",
+              "tempOperation": "off",
+              "scheduleExceptionIds": [],
+              "period": { "systemMode": "off", "fanMode": "auto", "csp": 75, "cspC": 24, "hsp": 62, "hspC": 16.5 }
+            }
+          }
+        ]
+      },
+      "AdditionalParameters": null
+    },
+    {
+      "MessageId": "639335736058115170|00000000-0000-0000-0000-000000000002",
+      "SenderId": "0000000-0000-0000-0000-000000000001",
+      "PlantEnabledLCC": false,
+      "TargetID": "myapp_id_user@example.com",
+      "MessageType": "PropertyChange",
+      "Data": {
+        "equipments": [
+          {
+            "id": 0,
+            "equipment": {
+              "equipType": 0,
+              "features": [{ "id": 0, "feature": { "fid": 15, "values": [{ "id": 0, "value": "System" }] } }]
+            }
+          },
+          {
+            "id": 1,
+            "equipment": {
+              "equipType": 18,
+              "features": [
+                { "id": 0, "feature": { "fid": 15, "values": [{ "id": 0, "value": "Air Conditioner" }] } },
+                { "id": 1, "feature": { "fid": 6, "values": [{ "id": 0, "value": "OUTDOOR-MODEL" }] } },
+                { "id": 2, "feature": { "fid": 7, "values": [{ "id": 0, "value": "OUTDOOR-SERIAL" }] } }
+              ]
+            }
+          }
+        ]
+      },
+      "AdditionalParameters": null
+    }
+  ]
+}

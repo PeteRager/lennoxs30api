@@ -80,7 +80,7 @@ CLOUD_REQUESTDATA_URL = "https://icrequestdataapi.myicomfort.com/v1/Messages/Req
 CLOUD_PUBLISH_URL = "https://icpublishapi.myicomfort.com/v1/messages/publish"
 CLOUD_LOGOUT_URL = "https://ic3messaging.myicomfort.com/v1/user/logout"
 
-# Lennox prod4 cloud hosts used by the mobile app (see lennox_cloud_prod4_analysis.md, issue #101)
+# Lennox prod4 cloud hosts used by the mobile app (see issue #101)
 CLOUD_PROD4_AUTHENTICATE_URL = "https://gatewaymobile.prod4.myicomfort.com/v1/mobile/authenticate"
 CLOUD_PROD4_LOGIN_URL = "https://gatewaymobile.prod4.myicomfort.com/v2/user/login"
 CLOUD_PROD4_RETRIEVE_URL = "https://retrieveapimobile.prod4.myicomfort.com/v1/messages/retrieve"

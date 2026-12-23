@@ -274,6 +274,11 @@ def test_default_app_id_is_stable_per_connection_type(ip_address, version, expec
     assert make("mine")._applicationid == "mine"
 
 
+def test_unknown_cloud_api_version_is_rejected():
+    with pytest.raises(ValueError):
+        s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v3")
+
+
 def test_cloud_urls_follow_selected_version():
     legacy = s30api_async(username="u", password="p", app_id="app", ip_address=None)
     assert legacy.url_retrieve == CLOUD_API_PROFILES[LennoxCloudApiVersion.V1].url_retrieve
@@ -377,13 +382,29 @@ async def test_prod4_requestdata_endpoint_and_casing():
     assert mock_post.call_args.kwargs["headers"]["device"] == "tablet"
 
 
+PROD4_POST_HEADERS = {
+    "Authorization": "bearer",
+    "Content-Type": "application/json",
+    "app-gen-supported": "u-app",
+    "app-os": "ios",
+    "app-os-version": "26.6.1",
+    "app-version": "4.75.0033",
+    "device": "tablet",
+    "request-channel": "mobileapp",
+    "user-agent": "lx_ic3_mobile_appstore/4.75.0033 (iPad; iOS 26.6.1; Scale/2.00)",
+    "accept": "*/*",
+    "accept-language": "en-US;q=1",
+    "accept-encoding": "gzip, deflate",
+}
+
+
 @pytest.mark.asyncio
 async def test_prod4_publish_endpoint():
     api = _prod4_api()
     with patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(text='{"code":1,"message":"ok"}'))) as mock_post:
         await api.publishMessageHelper("sys-1", '"Data":{}')
     assert mock_post.call_args.args[0] == "https://publishapimobile.prod4.myicomfort.com/v1/messages/publish"
-    assert mock_post.call_args.kwargs["headers"]["request-channel"] == "mobileapp"
+    assert mock_post.call_args.kwargs["headers"] == PROD4_POST_HEADERS
 
 
 @pytest.mark.asyncio
@@ -392,4 +413,5 @@ async def test_prod4_logout_endpoint():
     with patch.object(api, "post", new=AsyncMock(return_value=_FakeResponse(status=200))) as mock_post:
         await api.logout()
     assert mock_post.call_args.args[0] == "https://gatewaymobile.prod4.myicomfort.com/v1/user/logout"
-    assert mock_post.call_args.kwargs["headers"]["app-os"] == "ios"
+    assert mock_post.call_args.kwargs["headers"] == PROD4_POST_HEADERS
+    assert mock_post.call_args.kwargs["data"] is None

@@ -13,6 +13,8 @@ from lennoxs30api.s30api_async import (
     s30api_async,
 )
 
+from tests.conftest import loadfile
+
 
 class RetrieveResponse:
     """Mocks a retrieve response"""
@@ -107,14 +109,37 @@ async def test_retrieve_cloud_messages_are_processed():
 
 
 @pytest.mark.asyncio
-async def test_retrieve_lan_long_poll_timeout():
-    """Test a LAN retrieve uses the configured long poll delay"""
+async def test_retrieve_v2_recorded_reply():
+    """A prod4 reply, trimmed and scrubbed from a recorded one, is parsed into the system"""
+    api = s30api_async(
+        username="user@example.com", password=None, app_id="myapp_id", ip_address=None, cloud_api_version=LennoxCloudApiVersion.V2
+    )
+    api.process_login_response(loadfile("login_response.json"))
+    api.loginBearerToken = "bearer user-token"
+    with patch.object(api, "get") as mock_get:
+        mock_get.return_value = RetrieveResponse(text=json.dumps(loadfile("retrieve_v2.json")))
+        assert await api.messagePump() is True
+
+    system = api.getSystem("0000000-0000-0000-0000-000000000001")
+    assert (system.name, system.temperatureUnit, system.indoorUnitType) == ("Test House", "F", "air handler")
+    assert system.cloud_status == "online"
+    zone = system.getZone(0)
+    assert (zone.name, zone.temperature, zone.csp, zone.systemMode) == ("Zone 1", 52, 75, "off")
+    assert system.equipment[0].equipment_type_name == "System"
+    assert system.equipment[1].unit_model_number == "OUTDOOR-MODEL"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version", ["v1", "v2"])
+async def test_retrieve_lan_long_poll_timeout(version):
+    """A LAN retrieve uses the configured long poll delay, whichever cloud version is selected"""
     api = s30api_async(
         username=None,
         password=None,
         app_id="myapp_id",
         ip_address="10.0.0.1",
         long_poll_delay=7,
+        cloud_api_version=version,
     )
     with patch.object(api, "get") as mock_get:
         mock_get.return_value = RetrieveResponse(204, text=None)
@@ -127,3 +152,4 @@ async def test_retrieve_lan_long_poll_timeout():
             "LongPollingTimeout": "7",
         }
         assert mock_get.call_args_list[0][0][0] == api.url_retrieve
+        assert "10.0.0.1" in api.url_retrieve
