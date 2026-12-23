@@ -46,6 +46,18 @@ def test_reminders(api_system_04_furn_ac_zoning):
     assert reminder.remaining_pct == 0
 
 
+def test_reminders_notify_system(api_system_04_furn_ac_zoning):
+    """The system is told when reminders appear, not when one of them changes"""
+    api = api_system_04_furn_ac_zoning
+    system: lennox_system = api.system_list[0]
+    counts = []
+    system.registerOnUpdateCallback(lambda: counts.append(len(system.reminders)), ["reminders"])
+
+    system.processMessage(loadfile("reminders.json", "LCC"))
+    system.processMessage({"Data": {"reminders": [{"id": 0, "status": {"reminderRemainingPct": 40}}]}})
+    assert counts == [8]
+
+
 class CallbackHandler(object):
     """Handler for callbacks"""
 
