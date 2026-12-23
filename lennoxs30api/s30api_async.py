@@ -1436,7 +1436,14 @@ class lennox_system(object):
     def _process_reminders(self, reminders):
         for reminder in reminders:
             if "id" in reminder:
-                self.get_or_create_reminder(reminder["id"]).update_from_json(reminder)
+                lreminder = self.get_or_create_reminder(reminder["id"])
+                previous = (lreminder.kind, lreminder.is_valid)
+                lreminder.update_from_json(reminder)
+                # Tell system subscribers when a reminder appears or becomes usable, other changes go to the reminder
+                if (lreminder.kind, lreminder.is_valid) != previous:
+                    self._dirty = True
+                    if "reminders" not in self._dirtyList:
+                        self._dirtyList.append("reminders")
 
     def _process_indoor_air_quality(self, iaq):
         self.attr_updater(iaq, "mitigation_action", "iaq_mitigation_action")
@@ -1816,9 +1823,12 @@ class lennox_system(object):
     def config_complete(self) -> bool:
         if self.name is None:
             return False
-        if self.api.isLANConnection and self.serialNumber is None:
-            return False
-        return True
+        if self.api.isLANConnection:
+            return self.serialNumber is not None
+        # A cloud thermostat can send the name and zones before it answers the subscriptions, so also wait for the
+        # controller equipment.  Partial updates do not carry the type name.
+        controller = self.equipment.get(0)
+        return controller is not None and controller.equipment_type_name is not None
 
     def _processOccupancy(self, message):
         self.attr_updater(message, "manualAway", "manualAwayMode")
