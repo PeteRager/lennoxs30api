@@ -1,3 +1,23 @@
+# Version 0.3.1
+
+## Separate local and cloud constructors
+
+`s30api_async.local()` and `s30api_async.cloud()` take only the arguments that apply to the connection type:
+
+```python
+api = s30api_async.local("192.168.1.50")
+api = s30api_async.cloud(email, password, cloud_api_version="v2")
+```
+
+- `cloud()` requires `cloud_api_version`.
+- A missing `ip_address`, `username`, `password` or `cloud_api_version` raises `S30Exception` with `EC_BAD_PARAMETERS`.
+- The existing constructor still works.
+
+## Changes in behavior
+
+- **`cloud_api_version` applies only to cloud connections.** It now defaults to `None`, which means `v1` on a cloud connection. On a local connection `api.cloud_api_version` is now `None` instead of `v1`, and any value passed is ignored.
+- **Optional arguments.** `username`, `password` and `app_id` now default to `None`, so a local connection is `s30api_async(ip_address="192.168.1.50")`. Existing calls work as before.
+
 # Version 0.3.0
 
 ## Lennox V2 cloud API

@@ -412,9 +412,9 @@ class s30api_async(object):
 
     def __init__(
         self,
-        username: str,
-        password: str,
-        app_id: str,
+        username: str = None,
+        password: str = None,
+        app_id: str = None,
         ip_address: str = None,
         protocol: str = "https",
         pii_message_logs=False,
@@ -423,7 +423,7 @@ class s30api_async(object):
         timeout: int = None,
         long_poll_delay: int = None,
         *,
-        cloud_api_version: LennoxCloudApiVersion | str = LennoxCloudApiVersion.V1,
+        cloud_api_version: LennoxCloudApiVersion | str | None = None,
     ):
         """Initialize the API interface.
         username: The user name to login with when using a cloud connection
@@ -437,9 +437,9 @@ class s30api_async(object):
         they are redacted.
         message_debug_logging:  Indicates if messages should be include when debug logging
         message_logging_file:  When specified messages will be logged to this file only.
-        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2").
-        Defaults to V1. Stored as self.cloud_api_version; ignored for Local Connections.
-        Raises ValueError if the value is not a known version.
+        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2") for a cloud
+        connection.  None means V1.  Raises ValueError if the value is not a known version.  Ignored for Local
+        Connections, where self.cloud_api_version is None.
         """
         _LOGGER.info("s30api_async init version %s", __version__)
         self._username = username
@@ -449,25 +449,25 @@ class s30api_async(object):
         self.message_log = MessageLogger(_LOGGER, message_debug_logging, message_logging_file)
         self.timeout: int = 300 if timeout is None else timeout
         self.long_poll_delay: int = 15 if long_poll_delay is None else long_poll_delay
-        self.cloud_api_version: LennoxCloudApiVersion = LennoxCloudApiVersion(cloud_api_version)
-        if app_id is None:
-            if ip_address is None:
-                app_id = CLOUD_API_PROFILES[self.cloud_api_version].default_app_id
-            else:
-                app_id = APPLICATION_ID_LAN
-            _LOGGER.info(f"__init__ using default applicationId [{app_id}]")
-        else:
-            _LOGGER.info(f"__init__ using provided applicationId [{app_id}]")
-        self._applicationid: str = app_id
-        if ip_address is None:
-            self.isLANConnection = False
-            self.ssl = True
-            self.initialize_urls_cloud()
-        else:
+        self.isLANConnection: bool = ip_address is not None
+        if self.isLANConnection:
             self.ip = ip_address
-            self.isLANConnection = True
             self.ssl = _SSL_CONTEXT
+            self.cloud_api_version: Optional[LennoxCloudApiVersion] = None
+            default_app_id = APPLICATION_ID_LAN
+        else:
+            self.ssl = True
+            self.cloud_api_version = LennoxCloudApiVersion("v1" if cloud_api_version is None else cloud_api_version)
+            default_app_id = CLOUD_API_PROFILES[self.cloud_api_version].default_app_id
+
+        source = "provided" if app_id is not None else "default"
+        self._applicationid: str = app_id if app_id is not None else default_app_id
+        _LOGGER.info("__init__ using %s applicationId [%s]", source, self._applicationid)
+
+        if self.isLANConnection:
             self.initialize_urls_local()
+        else:
+            self.initialize_urls_cloud()
 
         self._publishMessageId: int = 1
         self._session: ClientSession = None
@@ -482,6 +482,70 @@ class s30api_async(object):
         self._connectionToken: str = None
         self._tryWebsockets = None
         self._streamURL: str = None
+
+    @classmethod
+    def local(
+        cls,
+        ip_address: str,
+        *,
+        app_id: str = None,
+        protocol: str = "https",
+        long_poll_delay: int = None,
+        timeout: int = None,
+        pii_message_logs=False,
+        message_debug_logging=True,
+        message_logging_file=None,
+    ) -> "s30api_async":
+        """Create a Local Connection to a thermostat.  The arguments are described in __init__.
+        Raises S30Exception with EC_BAD_PARAMETERS if ip_address is missing.
+        """
+        if not ip_address:
+            raise S30Exception("local connection requires ip_address", EC_BAD_PARAMETERS, 1)
+        return cls(
+            app_id=app_id,
+            ip_address=ip_address,
+            protocol=protocol,
+            long_poll_delay=long_poll_delay,
+            timeout=timeout,
+            pii_message_logs=pii_message_logs,
+            message_debug_logging=message_debug_logging,
+            message_logging_file=message_logging_file,
+        )
+
+    @classmethod
+    def cloud(
+        cls,
+        username: str,
+        password: str,
+        *,
+        cloud_api_version: LennoxCloudApiVersion | str,
+        app_id: str = None,
+        long_poll_delay: int = None,
+        timeout: int = None,
+        pii_message_logs=False,
+        message_debug_logging=True,
+        message_logging_file=None,
+    ) -> "s30api_async":
+        """Create a Cloud Connection.  The arguments are described in __init__, except that cloud_api_version is
+        required.  long_poll_delay has no effect on V1, and V2 is sent it but still answers at once.
+        Raises S30Exception with EC_BAD_PARAMETERS if username, password or cloud_api_version is missing, and
+        ValueError if cloud_api_version is not a known version.
+        """
+        if not username or not password:
+            raise S30Exception("cloud connection requires username and password", EC_BAD_PARAMETERS, 1)
+        if cloud_api_version is None:
+            raise S30Exception("cloud connection requires cloud_api_version", EC_BAD_PARAMETERS, 2)
+        return cls(
+            username,
+            password,
+            app_id,
+            cloud_api_version=cloud_api_version,
+            long_poll_delay=long_poll_delay,
+            timeout=timeout,
+            pii_message_logs=pii_message_logs,
+            message_debug_logging=message_debug_logging,
+            message_logging_file=message_logging_file,
+        )
 
     def initialize_urls_cloud(self):
         profile = CLOUD_API_PROFILES[self.cloud_api_version]
