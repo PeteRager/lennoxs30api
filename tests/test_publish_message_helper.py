@@ -60,6 +60,33 @@ async def test_publish_message_helper_200(api: s30api_async):
 
 
 @pytest.mark.asyncio
+async def test_publish_callback(api: s30api_async, caplog):
+    """Test callbacks run only for accepted commands and a failing one is contained"""
+    system: lennox_system = api.getSystem("0000000-0000-0000-0000-000000000001")
+    calls = []
+
+    def failing_callback(sys_id):
+        raise ValueError("callback error")
+
+    api.register_publish_callback(failing_callback)
+    api.register_publish_callback(calls.append)
+
+    with patch.object(api, "post") as mock_post:
+        mock_post.return_value = GoodResponse(code=0)
+        with pytest.raises(S30Exception):
+            await system.allergenDefender_on()
+        mock_post.return_value = GoodResponse(status=400)
+        with pytest.raises(S30Exception):
+            await system.allergenDefender_on()
+        assert not calls
+
+        mock_post.return_value = GoodResponse()
+        await system.allergenDefender_on()
+        assert calls == [system.sysId]
+        assert "publish callback failed" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_publish_message_helper_cloud_request(api: s30api_async):
     """Test the exact cloud publish url, headers and body"""
     system: lennox_system = api.getSystem("0000000-0000-0000-0000-000000000001")

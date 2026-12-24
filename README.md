@@ -209,6 +209,13 @@ A command the equipment cannot do raises `S30Exception`, for example a heating m
 
 A mode or setpoint change on a zone that is following a schedule creates a temporary override. In manual mode it changes the manual settings.
 
+To react when a command is sent, for example by polling sooner to see its effect, register a callback. It runs after each command the server accepts and receives the `sysId` of the system the command was sent to. One method call can send several commands.
+
+```python
+command_sent = asyncio.Event()
+api.register_publish_callback(lambda sys_id: command_sent.set())
+```
+
 ## Options
 
 Create the client with the method for your connection type. Arguments after the `*` are keyword only.
