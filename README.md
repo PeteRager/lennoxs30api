@@ -289,7 +289,7 @@ ruff format .
 pre-commit install  # once per clone
 ```
 
-Notes on the Lennox data are in [datamodel.md](https://github.com/PeteRager/lennoxs30api/blob/main/lennoxs30api/docs/datamodel.md) and [system_control.md](https://github.com/PeteRager/lennoxs30api/blob/main/lennoxs30api/docs/system_control.md). Changes for each version are in [release_notes.md](https://github.com/PeteRager/lennoxs30api/blob/main/release_notes.md).
+Notes on the Lennox cloud are in [cloud_api.md](https://github.com/PeteRager/lennoxs30api/blob/main/lennoxs30api/docs/cloud_api.md). Notes on the Lennox data are in [datamodel.md](https://github.com/PeteRager/lennoxs30api/blob/main/lennoxs30api/docs/datamodel.md) and [system_control.md](https://github.com/PeteRager/lennoxs30api/blob/main/lennoxs30api/docs/system_control.md). Changes for each version are in [release_notes.md](https://github.com/PeteRager/lennoxs30api/blob/main/release_notes.md).
 
 ## Bugs and contributions
 
