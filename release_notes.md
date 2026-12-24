@@ -13,6 +13,10 @@ api = s30api_async.cloud(email, password, cloud_api_version="v2")
 - A missing `ip_address`, `username`, `password` or `cloud_api_version` raises `S30Exception` with `EC_BAD_PARAMETERS`.
 - The existing constructor still works.
 
+## Publish callback
+
+`api.register_publish_callback(func)` calls `func(sysId)` after each command the server accepts, so a client can poll sooner for the result without adding code to every command. One method call can send several commands.
+
 ## Changes in behavior
 
 - **`cloud_api_version` applies only to cloud connections.** It now defaults to `None`, which means `v1` on a cloud connection. On a local connection `api.cloud_api_version` is now `None` instead of `v1`, and any value passed is ignored.

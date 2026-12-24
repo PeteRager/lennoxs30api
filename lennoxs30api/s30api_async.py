@@ -34,7 +34,7 @@ import logging
 import json
 import uuid
 import ssl
-from typing import Dict, Final, List, Optional
+from typing import Callable, Dict, Final, List, Optional
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from aiohttp import ClientTimeout, ClientSession
@@ -482,6 +482,7 @@ class s30api_async(object):
         self._connectionToken: str = None
         self._tryWebsockets = None
         self._streamURL: str = None
+        self._publish_callbacks: List[Callable[[str], None]] = []
 
     @classmethod
     def local(
@@ -1279,6 +1280,22 @@ class s30api_async(object):
                 5,
             ) from e
         _LOGGER.info("publishMessageHelper success sysId [" + str(sysId) + "]")
+        self._execute_publish_callbacks(sysId)
+
+    def register_publish_callback(self, callbackfunc: Callable[[str], None]) -> None:
+        """Call callbackfunc(sysId) after each command the server accepts, for example to poll sooner for the result.
+
+        One action, such as a setpoint change, can send several commands and so call it several times.
+        """
+        self._publish_callbacks.append(callbackfunc)
+
+    def _execute_publish_callbacks(self, sysId: str) -> None:
+        for callbackfunc in self._publish_callbacks:
+            try:
+                callbackfunc(sysId)
+            except Exception:
+                # The command was sent, so a failing callback must not report it as failed
+                _LOGGER.exception("publish callback failed")
 
     async def setHVACMode(self, sysId: str, mode: str, scheduleId: int) -> None:
         _LOGGER.info(f"setHVACMode mode [{mode}] scheduleId [{scheduleId}] sysId [{sysId}]")
