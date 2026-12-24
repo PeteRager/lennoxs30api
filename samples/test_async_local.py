@@ -5,14 +5,16 @@ from lennoxs30api import lennox_system, lennox_zone, s30api_async
 
 import time
 import logging
+import os
 import sys
 import asyncio
 
 ###### ENIVRONMENT SETUP #####################
-LOG_PATH = "/home/pete"  #  Directoy to stash the log file in
-# EMAIL_ADDRESS = "myemail@myemail.com"
-# PASSWORD = "mypassword"
+# Directory to stash the log file in. It is git ignored as the log holds private data.
+LOG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".log")
+os.makedirs(LOG_PATH, mode=0o700, exist_ok=True)
 IP_ADDRESS = "192.168.1.175"
+PROTOCOL = "https"  # Use "http" with the simulator
 APP_ID = "test"
 
 
@@ -58,8 +60,8 @@ async def cloud_message_pump_task(s30api: s30api_async) -> None:
 async def api_poller_task(s30api):
     while True:
         try:
-            for lsystem in s30api.systemList:
-                for zone in lsystem.zoneList:
+            for lsystem in s30api.system_list:
+                for zone in lsystem.zone_list:
                     if zone.getTemperature() != None:
                         message = f"[{zone.name}] Temp [{zone.getTemperature()}] Humidity [{zone.getHumidity()}]"
                         message += (
@@ -80,24 +82,23 @@ import functools
 
 class Prompt:
     def __init__(self, loop=None):
-        self.loop = loop or asyncio.get_event_loop()
+        self.loop = loop or asyncio.get_running_loop()
         self.q = asyncio.Queue()
         self.loop.add_reader(sys.stdin, self.got_input)
 
     def got_input(self):
-        asyncio.ensure_future(self.q.put(sys.stdin.readline()), loop=self.loop)
+        self.q.put_nowait(sys.stdin.readline())
 
     async def __call__(self, msg, end="\n", flush=False):
         print(msg, end=end, flush=flush)
         return (await self.q.get()).rstrip("\n")
 
 
-prompt = Prompt()
-raw_input = functools.partial(prompt, end="", flush=True)
-
-
 # This task gets input from the command prompt and executes task.
 async def command_reader_task(s30api):
+    # Created here, inside the running event loop, rather than at import time
+    prompt = Prompt()
+    raw_input = functools.partial(prompt, end="", flush=True)
     while True:
         try:
             input = await raw_input("enter cmd:")
@@ -125,12 +126,12 @@ async def command_reader_task(s30api):
             if res == "csp":
                 par = splits[1]
                 print("Cool Setpoint [" + par + "]")
-                cmdres = await zone.setCoolSPF(par)
+                cmdres = await zone.perform_setpoint(r_csp=int(par))
                 print("Command Result [" + str(cmdres) + "]")
             if res == "hsp":
                 par = splits[1]
                 print("Heat Setpoint [" + par + "]")
-                cmdres = await zone.setHeatSPF(par)
+                cmdres = await zone.perform_setpoint(r_hsp=int(par))
                 print("Command Result [" + str(cmdres) + "]")
         except Exception as e:
             print("Exception " + str(e))
@@ -147,9 +148,8 @@ async def multiple_tasks(s30api):
 
 
 def main():
-    s30api = s30api_async("none", "none", APP_ID, IP_ADDRESS)
-    loop = asyncio.get_event_loop()
-    loop.run_until_complete(multiple_tasks(s30api))
+    s30api = s30api_async.local(IP_ADDRESS, app_id=APP_ID, protocol=PROTOCOL)
+    asyncio.run(multiple_tasks(s30api))
 
 
 if __name__ == "__main__":

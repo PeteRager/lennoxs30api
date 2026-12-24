@@ -41,10 +41,9 @@ def is_ready(system):
 
 
 async def main():
-    api = s30api_async(
+    api = s30api_async.cloud(
         "you@example.com",
         "your-password",
-        None,  # app_id, None uses the library default, see "Application id"
         cloud_api_version="v2",
     )
     try:
@@ -88,7 +87,7 @@ Lennox has two generations of cloud API. Choose one with `cloud_api_version`:
 
 | Value  | Description                                                             |
 | ------ | ----------------------------------------------------------------------- |
-| `"v1"` | The original API. This is the default.                                  |
+| `"v1"` | The original API.                                                       |
 | `"v2"` | The API on the `prod4` hosts, which the current Lennox mobile app uses. |
 
 If login works but no data ever arrives, use `"v2"`. That is the sign of an account that Lennox has moved, see [issue #101](https://github.com/PeteRager/lennoxs30api/issues/101).
@@ -100,20 +99,20 @@ The V2 cloud answers `messagePump()` at once, even when there is nothing to send
 A local connection talks to the thermostat directly. It is faster than the cloud and needs no account. Give the thermostat a fixed IP address on your router.
 
 ```python
-api = s30api_async(ip_address="192.168.1.50")
+api = s30api_async.local("192.168.1.50")
 ```
 
-Everything else works as in the quick start. There is one system, with the sysId `LCC`. `cloud_api_version` is ignored, and `api.cloud_api_version` is `None`.
+Everything else works as in the quick start. There is one system, with the sysId `LCC`. `api.cloud_api_version` is `None`.
 
 On a local connection `messagePump()` waits up to `long_poll_delay` seconds for a message, so changes arrive quickly.
 
 ## Application id
 
-The application id (`app_id`, the third argument) identifies your client to Lennox. Messages for your client are kept under this id.
+The application id (`app_id`) identifies your client to Lennox. Messages for your client are kept under this id.
 
 - **Keep it the same** every time you connect to a given system. Do not generate a new one for each run. The number of subscribers appears to be limited.
 - **Use a different one for each client** that runs at the same time on one account. Two clients with the same id share a queue, and each misses messages the other receives. This includes the Lennox mobile app.
-- **If you pass `None`**, a fixed default is used:
+- **If you leave it out**, or pass `None`, a fixed default is used:
 
 | Connection | Default                        |
 | ---------- | ------------------------------ |
@@ -212,22 +211,27 @@ A mode or setpoint change on a zone that is following a schedule creates a tempo
 
 ## Options
 
+Create the client with the method for your connection type. Arguments after the `*` are keyword only.
+
 ```text
-s30api_async(username=None, password=None, app_id=None, ip_address=None, ...)
+s30api_async.cloud(username, password, *, cloud_api_version, ...)
+s30api_async.local(ip_address, *, ...)
 ```
 
-| Argument                | Default   | Description                                                       |
-| ----------------------- | --------- | ----------------------------------------------------------------- |
-| `username`, `password`  | `None`    | Lennox account, not needed for a local connection                 |
-| `app_id`                | `None`    | See [Application id](#application-id)                             |
-| `ip_address`            | `None`    | Thermostat address for a local connection, `None` for the cloud   |
-| `protocol`              | `"https"` | Use `"http"` with the simulator                                   |
-| `pii_message_logs`      | `False`   | `True` turns off redaction of private data in message logs        |
-| `message_debug_logging` | `True`    | Log messages at debug level                                       |
-| `message_logging_file`  | `None`    | Write messages to this file instead                               |
-| `timeout`               | `300`     | HTTP timeout in seconds                                           |
-| `long_poll_delay`       | `15`      | Long poll time in seconds                                         |
-| `cloud_api_version`     | `None`    | Keyword only, see [Cloud API version](#cloud-api-version)         |
+| Argument                | Method | Default   | Description                                                |
+| ----------------------- | ------ | --------- | ---------------------------------------------------------- |
+| `username`, `password`  | cloud  | required  | Lennox account                                             |
+| `cloud_api_version`     | cloud  | required  | See [Cloud API version](#cloud-api-version)                |
+| `ip_address`            | local  | required  | Thermostat address                                         |
+| `protocol`              | local  | `"https"` | Use `"http"` with the simulator                            |
+| `app_id`                | both   | `None`    | See [Application id](#application-id)                      |
+| `long_poll_delay`       | both   | `15`      | Long poll time in seconds. No effect on cloud, see above   |
+| `timeout`               | both   | `300`     | HTTP timeout in seconds                                    |
+| `pii_message_logs`      | both   | `False`   | `True` turns off redaction of private data in message logs |
+| `message_debug_logging` | both   | `True`    | Log messages at debug level                                |
+| `message_logging_file`  | both   | `None`    | Write messages to this file instead                        |
+
+The constructor, `s30api_async(username, password, app_id, ip_address, ...)`, still works. It makes a local connection when `ip_address` is given, and otherwise a cloud connection where `cloud_api_version` defaults to V1.
 
 `api.metrics.getMetricList()` returns counters for requests, errors and messages.
 
@@ -255,7 +259,7 @@ Type a command and press enter. Press Ctrl-C to quit.
 | `auto`, `on`, `circulate` | Set the fan mode                   |
 | `csp 76`, `hsp 65`        | Set the cool or heat setpoint in F |
 
-[samples/test_async_local.py](https://github.com/PeteRager/lennoxs30api/blob/main/samples/test_async_local.py) is the local version. Edit `IP_ADDRESS`, `APP_ID` and `LOG_PATH` at the top before running it.
+[samples/test_async_local.py](https://github.com/PeteRager/lennoxs30api/blob/main/samples/test_async_local.py) is the local version. Edit `IP_ADDRESS` and `APP_ID` at the top before running it. To use it with the simulator, set `IP_ADDRESS` to `"localhost:8080"` and `PROTOCOL` to `"http"`. It writes its log to `.log/`.
 
 ## Simulator
 
@@ -268,7 +272,7 @@ python -m aiohttp.web -H localhost -P 8080 simulator.main:init_func -c simulator
 Then connect with:
 
 ```python
-api = s30api_async(None, None, None, ip_address="localhost:8080", protocol="http")
+api = s30api_async.local("localhost:8080", protocol="http")
 ```
 
 ## Development

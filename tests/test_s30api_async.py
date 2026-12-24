@@ -19,7 +19,7 @@ from lennoxs30api.s30api_async import (
     V2_PROFILE,
     s30api_async,
 )
-from lennoxs30api.s30exception import S30Exception, EC_COMMS_ERROR
+from lennoxs30api.s30exception import S30Exception, EC_BAD_PARAMETERS, EC_COMMS_ERROR
 
 
 def test_seturl_protocol(api: s30api_async):
@@ -306,6 +306,63 @@ def test_cloud_connection_verifies_certificates():
     api = s30api_async("u", "p")
     assert api.isLANConnection is False
     assert api.ssl is True
+
+
+def test_local_factory_passes_every_argument(tmp_path):
+    log_file = str(tmp_path / "messages.log")
+    api = s30api_async.local(
+        "10.0.0.1",
+        app_id="mine",
+        protocol="http",
+        long_poll_delay=7,
+        timeout=9,
+        pii_message_logs=True,
+        message_debug_logging=False,
+        message_logging_file=log_file,
+    )
+    assert api.isLANConnection is True
+    assert api.url_retrieve == "http://10.0.0.1/Messages/mine/Retrieve"
+    assert (api.long_poll_delay, api.timeout, api._pii_message_logs) == (7, 9, True)
+    assert api.message_log.enabled is False
+    assert api.message_log.logger_name.endswith(log_file)
+
+
+def test_cloud_factory_passes_every_argument(tmp_path):
+    log_file = str(tmp_path / "messages.log")
+    api = s30api_async.cloud(
+        "u",
+        "p",
+        cloud_api_version="v2",
+        app_id="mine",
+        long_poll_delay=7,
+        timeout=9,
+        pii_message_logs=True,
+        message_debug_logging=False,
+        message_logging_file=log_file,
+    )
+    assert api.isLANConnection is False
+    assert api.cloud_api_version is LennoxCloudApiVersion.V2
+    assert (api._username, api._password, api._applicationid) == ("u", "p", "mine")
+    assert (api.long_poll_delay, api.timeout, api._pii_message_logs) == (7, 9, True)
+    assert api.message_log.enabled is False
+    assert api.message_log.logger_name.endswith(log_file)
+
+
+@pytest.mark.parametrize("ip_address", [None, ""])
+def test_local_factory_requires_ip_address(ip_address):
+    with pytest.raises(S30Exception) as exc:
+        s30api_async.local(ip_address)
+    assert exc.value.error_code == EC_BAD_PARAMETERS
+
+
+@pytest.mark.parametrize(
+    "username, password, version",
+    [(None, "p", "v2"), ("", "p", "v2"), ("u", None, "v2"), ("u", "", "v2"), ("u", "p", None)],
+)
+def test_cloud_factory_rejects_missing_values(username, password, version):
+    with pytest.raises(S30Exception) as exc:
+        s30api_async.cloud(username, password, cloud_api_version=version)
+    assert exc.value.error_code == EC_BAD_PARAMETERS
 
 
 def test_cloud_urls_follow_selected_version():

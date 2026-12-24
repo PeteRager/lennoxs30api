@@ -153,12 +153,12 @@ def main():
     email_address = input("Lennox account email: ").strip()
     password = getpass.getpass("Lennox account password: ")
     app_id = input("Application id (blank to use the library default): ").strip() or None
-    s30api = s30api_async(
+    s30api = s30api_async.cloud(
         email_address,
         password,
-        app_id,
-        pii_message_logs=False,
         cloud_api_version=LennoxCloudApiVersion.V2,
+        app_id=app_id,
+        pii_message_logs=False,
     )
     asyncio.run(multiple_tasks(s30api))
 

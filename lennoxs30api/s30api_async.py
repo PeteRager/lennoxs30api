@@ -483,6 +483,70 @@ class s30api_async(object):
         self._tryWebsockets = None
         self._streamURL: str = None
 
+    @classmethod
+    def local(
+        cls,
+        ip_address: str,
+        *,
+        app_id: str = None,
+        protocol: str = "https",
+        long_poll_delay: int = None,
+        timeout: int = None,
+        pii_message_logs=False,
+        message_debug_logging=True,
+        message_logging_file=None,
+    ) -> "s30api_async":
+        """Create a Local Connection to a thermostat.  The arguments are described in __init__.
+        Raises S30Exception with EC_BAD_PARAMETERS if ip_address is missing.
+        """
+        if not ip_address:
+            raise S30Exception("local connection requires ip_address", EC_BAD_PARAMETERS, 1)
+        return cls(
+            app_id=app_id,
+            ip_address=ip_address,
+            protocol=protocol,
+            long_poll_delay=long_poll_delay,
+            timeout=timeout,
+            pii_message_logs=pii_message_logs,
+            message_debug_logging=message_debug_logging,
+            message_logging_file=message_logging_file,
+        )
+
+    @classmethod
+    def cloud(
+        cls,
+        username: str,
+        password: str,
+        *,
+        cloud_api_version: LennoxCloudApiVersion | str,
+        app_id: str = None,
+        long_poll_delay: int = None,
+        timeout: int = None,
+        pii_message_logs=False,
+        message_debug_logging=True,
+        message_logging_file=None,
+    ) -> "s30api_async":
+        """Create a Cloud Connection.  The arguments are described in __init__, except that cloud_api_version is
+        required.  long_poll_delay has no effect on V1, and V2 is sent it but still answers at once.
+        Raises S30Exception with EC_BAD_PARAMETERS if username, password or cloud_api_version is missing, and
+        ValueError if cloud_api_version is not a known version.
+        """
+        if not username or not password:
+            raise S30Exception("cloud connection requires username and password", EC_BAD_PARAMETERS, 1)
+        if cloud_api_version is None:
+            raise S30Exception("cloud connection requires cloud_api_version", EC_BAD_PARAMETERS, 2)
+        return cls(
+            username,
+            password,
+            app_id,
+            cloud_api_version=cloud_api_version,
+            long_poll_delay=long_poll_delay,
+            timeout=timeout,
+            pii_message_logs=pii_message_logs,
+            message_debug_logging=message_debug_logging,
+            message_logging_file=message_logging_file,
+        )
+
     def initialize_urls_cloud(self):
         profile = CLOUD_API_PROFILES[self.cloud_api_version]
         self.url_authenticate: str = profile.url_authenticate
