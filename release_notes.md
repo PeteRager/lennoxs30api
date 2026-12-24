@@ -1,3 +1,10 @@
+# Version 0.3.1
+
+## Changes in behavior
+
+- **`cloud_api_version` applies only to cloud connections.** It now defaults to `None`, which means `v1` on a cloud connection. On a local connection `api.cloud_api_version` is now `None` instead of `v1`, and any value passed is ignored.
+- **Optional arguments.** `username`, `password` and `app_id` now default to `None`, so a local connection is `s30api_async(ip_address="192.168.1.50")`. Existing calls work as before.
+
 # Version 0.3.0
 
 ## Lennox V2 cloud API

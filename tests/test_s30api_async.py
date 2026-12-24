@@ -6,6 +6,7 @@
 # pylint: disable=invalid-name
 
 import logging
+import ssl
 from unittest.mock import AsyncMock, patch
 import pytest
 from lennoxs30api.s30api_async import (
@@ -277,6 +278,34 @@ def test_default_app_id_is_stable_per_connection_type(ip_address, version, expec
 def test_unknown_cloud_api_version_is_rejected():
     with pytest.raises(ValueError):
         s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v3")
+
+
+@pytest.mark.parametrize("version", [None, "v1", "v2", "v3"])
+def test_local_connection_needs_only_ip_address_and_has_no_cloud_api_version(version):
+    api = s30api_async(ip_address="10.0.0.1", cloud_api_version=version)
+    assert api.cloud_api_version is None
+    assert api.url_login == f"https://10.0.0.1/Endpoints/{APPLICATION_ID_LAN}/Connect"
+
+
+def test_cloud_api_version_none_means_v1():
+    api = s30api_async("u", "p", cloud_api_version=None)
+    assert api.cloud_api_version is LennoxCloudApiVersion.V1
+    assert api._applicationid == APPLICATION_ID
+
+
+def test_local_connection_setup():
+    api = s30api_async(ip_address="10.0.0.1", protocol="http")
+    assert api.isLANConnection is True
+    assert api.ip == "10.0.0.1"
+    assert api.url_retrieve == f"http://10.0.0.1/Messages/{APPLICATION_ID_LAN}/Retrieve"
+    # The thermostat's certificate is self issued, so it cannot be verified
+    assert api.ssl.verify_mode == ssl.CERT_NONE
+
+
+def test_cloud_connection_verifies_certificates():
+    api = s30api_async("u", "p")
+    assert api.isLANConnection is False
+    assert api.ssl is True
 
 
 def test_cloud_urls_follow_selected_version():

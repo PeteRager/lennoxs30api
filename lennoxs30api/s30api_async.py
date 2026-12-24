@@ -412,9 +412,9 @@ class s30api_async(object):
 
     def __init__(
         self,
-        username: str,
-        password: str,
-        app_id: str,
+        username: str = None,
+        password: str = None,
+        app_id: str = None,
         ip_address: str = None,
         protocol: str = "https",
         pii_message_logs=False,
@@ -423,7 +423,7 @@ class s30api_async(object):
         timeout: int = None,
         long_poll_delay: int = None,
         *,
-        cloud_api_version: LennoxCloudApiVersion | str = LennoxCloudApiVersion.V1,
+        cloud_api_version: LennoxCloudApiVersion | str | None = None,
     ):
         """Initialize the API interface.
         username: The user name to login with when using a cloud connection
@@ -437,9 +437,9 @@ class s30api_async(object):
         they are redacted.
         message_debug_logging:  Indicates if messages should be include when debug logging
         message_logging_file:  When specified messages will be logged to this file only.
-        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2").
-        Defaults to V1. Stored as self.cloud_api_version; ignored for Local Connections.
-        Raises ValueError if the value is not a known version.
+        cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2") for a cloud
+        connection.  None means V1.  Raises ValueError if the value is not a known version.  Ignored for Local
+        Connections, where self.cloud_api_version is None.
         """
         _LOGGER.info("s30api_async init version %s", __version__)
         self._username = username
@@ -449,25 +449,25 @@ class s30api_async(object):
         self.message_log = MessageLogger(_LOGGER, message_debug_logging, message_logging_file)
         self.timeout: int = 300 if timeout is None else timeout
         self.long_poll_delay: int = 15 if long_poll_delay is None else long_poll_delay
-        self.cloud_api_version: LennoxCloudApiVersion = LennoxCloudApiVersion(cloud_api_version)
-        if app_id is None:
-            if ip_address is None:
-                app_id = CLOUD_API_PROFILES[self.cloud_api_version].default_app_id
-            else:
-                app_id = APPLICATION_ID_LAN
-            _LOGGER.info(f"__init__ using default applicationId [{app_id}]")
-        else:
-            _LOGGER.info(f"__init__ using provided applicationId [{app_id}]")
-        self._applicationid: str = app_id
-        if ip_address is None:
-            self.isLANConnection = False
-            self.ssl = True
-            self.initialize_urls_cloud()
-        else:
+        self.isLANConnection: bool = ip_address is not None
+        if self.isLANConnection:
             self.ip = ip_address
-            self.isLANConnection = True
             self.ssl = _SSL_CONTEXT
+            self.cloud_api_version: Optional[LennoxCloudApiVersion] = None
+            default_app_id = APPLICATION_ID_LAN
+        else:
+            self.ssl = True
+            self.cloud_api_version = LennoxCloudApiVersion("v1" if cloud_api_version is None else cloud_api_version)
+            default_app_id = CLOUD_API_PROFILES[self.cloud_api_version].default_app_id
+
+        source = "provided" if app_id is not None else "default"
+        self._applicationid: str = app_id if app_id is not None else default_app_id
+        _LOGGER.info("__init__ using %s applicationId [%s]", source, self._applicationid)
+
+        if self.isLANConnection:
             self.initialize_urls_local()
+        else:
+            self.initialize_urls_cloud()
 
         self._publishMessageId: int = 1
         self._session: ClientSession = None

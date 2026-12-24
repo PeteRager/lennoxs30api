@@ -100,10 +100,10 @@ The V2 cloud answers `messagePump()` at once, even when there is nothing to send
 A local connection talks to the thermostat directly. It is faster than the cloud and needs no account. Give the thermostat a fixed IP address on your router.
 
 ```python
-api = s30api_async(None, None, None, ip_address="192.168.1.50")
+api = s30api_async(ip_address="192.168.1.50")
 ```
 
-Everything else works as in the quick start. There is one system, with the sysId `LCC`. `cloud_api_version` is ignored.
+Everything else works as in the quick start. There is one system, with the sysId `LCC`. `cloud_api_version` is ignored, and `api.cloud_api_version` is `None`.
 
 On a local connection `messagePump()` waits up to `long_poll_delay` seconds for a message, so changes arrive quickly.
 
@@ -213,13 +213,13 @@ A mode or setpoint change on a zone that is following a schedule creates a tempo
 ## Options
 
 ```text
-s30api_async(username, password, app_id, ip_address=None, ...)
+s30api_async(username=None, password=None, app_id=None, ip_address=None, ...)
 ```
 
 | Argument                | Default   | Description                                                       |
 | ----------------------- | --------- | ----------------------------------------------------------------- |
-| `username`, `password`  |           | Lennox account, `None` for a local connection                     |
-| `app_id`                |           | See [Application id](#application-id)                             |
+| `username`, `password`  | `None`    | Lennox account, not needed for a local connection                 |
+| `app_id`                | `None`    | See [Application id](#application-id)                             |
 | `ip_address`            | `None`    | Thermostat address for a local connection, `None` for the cloud   |
 | `protocol`              | `"https"` | Use `"http"` with the simulator                                   |
 | `pii_message_logs`      | `False`   | `True` turns off redaction of private data in message logs        |
@@ -227,7 +227,7 @@ s30api_async(username, password, app_id, ip_address=None, ...)
 | `message_logging_file`  | `None`    | Write messages to this file instead                               |
 | `timeout`               | `300`     | HTTP timeout in seconds                                           |
 | `long_poll_delay`       | `15`      | Long poll time in seconds                                         |
-| `cloud_api_version`     | `"v1"`    | Keyword only, see [Cloud API version](#cloud-api-version)         |
+| `cloud_api_version`     | `None`    | Keyword only, see [Cloud API version](#cloud-api-version)         |
 
 `api.metrics.getMetricList()` returns counters for requests, errors and messages.
 
