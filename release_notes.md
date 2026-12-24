@@ -1,3 +1,9 @@
+# Version 0.3.2
+
+## Application id generator
+
+`s30api_async.generate_v2_app_id()` returns a random application id for the cloud V2 API. Call it once when a connection is set up, save the result and pass it as `app_id` from then on.
+
 # Version 0.3.1
 
 ## Separate local and cloud constructors

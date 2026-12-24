@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from enum import Enum
 import logging
 import json
+import random
 import uuid
 import ssl
 from typing import Callable, Dict, Final, List, Optional
@@ -483,6 +484,15 @@ class s30api_async(object):
         self._tryWebsockets = None
         self._streamURL: str = None
         self._publish_callbacks: List[Callable[[str], None]] = []
+
+    @staticmethod
+    def generate_v2_app_id() -> str:
+        """Returns a new random application id for the cloud V2 API.
+        Call it once when a connection is set up, store the result and pass it as app_id from then on.  Do not call it
+        on every run.
+        """
+        # Same form as the iPad app's id: 19 digits, the first one 0
+        return f"mapp0{random.randrange(10**18):018d}"
 
     @classmethod
     def local(
