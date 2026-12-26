@@ -1,6 +1,6 @@
 """Lennoxs30api"""
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 from .lennox_home import *
 from .lennox_period import *
 from .lennox_schedule import *

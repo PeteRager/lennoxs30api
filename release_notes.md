@@ -6,6 +6,8 @@
 
 `s30api_async.identify_app_id(app_id)` returns `LennoxCloudApiVersion.V1` or `LennoxCloudApiVersion.V2` when the id has that format, and `None` when it matches neither.
 
+**Full Changelog**: https://github.com/PeteRager/lennoxs30api/compare/0.3.1...0.3.2
+
 # Version 0.3.1
 
 ## Separate local and cloud constructors
