@@ -122,6 +122,13 @@ The application id (`app_id`) identifies your client to Lennox. Messages for you
 
 For your own cloud id, follow the same pattern: `mapp` followed by digits.
 
+For cloud V2, `generate_v2_app_id()` returns a random id in the same format as the default. Call it once when a connection is first set up, save the result and use it from then on:
+
+```python
+app_id = s30api_async.generate_v2_app_id()  # save this with your configuration
+api = s30api_async.cloud("you@example.com", "password", cloud_api_version="v2", app_id=app_id)
+```
+
 ## Long running clients
 
 Lennox servers return errors now and then, such as HTTP 502. Keep pumping through them, and reconnect when the login expires.

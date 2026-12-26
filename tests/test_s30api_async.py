@@ -6,6 +6,7 @@
 # pylint: disable=invalid-name
 
 import logging
+import re
 import ssl
 from unittest.mock import AsyncMock, patch
 import pytest
@@ -273,6 +274,37 @@ def test_default_app_id_is_stable_per_connection_type(ip_address, version, expec
     assert make(None)._applicationid == expected
     assert make(None)._applicationid == expected
     assert make("mine")._applicationid == "mine"
+
+
+def test_generate_v2_app_id():
+    app_ids = {s30api_async.generate_v2_app_id() for _ in range(20)}
+    assert len(app_ids) == 20
+    for app_id in app_ids:
+        assert re.fullmatch(r"mapp0\d{18}", app_id)
+        assert len(app_id) == len(APPLICATION_ID_V2)
+
+
+def test_generate_v2_app_id_keeps_leading_zeros():
+    with patch("random.randrange", return_value=7):
+        assert s30api_async.generate_v2_app_id() == "mapp0000000000000000007"
+
+
+@pytest.mark.parametrize(
+    "app_id, expected",
+    [
+        (APPLICATION_ID, LennoxCloudApiVersion.V1),
+        ("mapp079372367620210714081037", LennoxCloudApiVersion.V1),
+        (APPLICATION_ID_V2, LennoxCloudApiVersion.V2),
+        ("mapp0645234745347963780", LennoxCloudApiVersion.V2),
+        ("mapp29962497845214533", None),
+        ("mapp0123", None),
+        ("mapp0061224551791522029x", None),
+        ("myapp_id", None),
+        (APPLICATION_ID_LAN, None),
+    ],
+)
+def test_identify_app_id(app_id, expected):
+    assert s30api_async.identify_app_id(app_id) is expected
 
 
 def test_unknown_cloud_api_version_is_rejected():

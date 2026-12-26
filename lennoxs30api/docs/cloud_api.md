@@ -55,7 +55,7 @@ The responses look like `{"code":1,"message":...,"retry_after":0}`. `message` di
 ## Application id
 
 - The client makes up its own id. No registration call was found, the id is first sent in the `login` form.
-- The iOS app's ids are `mapp` plus 17 or 19 digits. An id survived reinstalling the app, and each device had its own. The Android app derives its id from `ANDROID_ID`.
+- The iOS app's ids are `mapp` plus 17 or 19 digits. An iPhone had 17 digits and an iPad had 19, starting with `0`. `generate_v2_app_id()` uses the iPad form. An id survived reinstalling the app, and each device had its own. The Android app derives its id from `ANDROID_ID`.
 - The digits are also the `deviceId` in Smart Away participation commands. On logout the app publishes `participate: false` for it.
 - `login` succeeds with any id. An id that does not work fails silently.
 

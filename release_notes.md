@@ -1,3 +1,11 @@
+# Version 0.3.2
+
+## Application id generator
+
+`s30api_async.generate_v2_app_id()` returns a random application id for the cloud V2 API. Call it once when a connection is set up, save the result and pass it as `app_id` from then on.
+
+`s30api_async.identify_app_id(app_id)` returns `LennoxCloudApiVersion.V1` or `LennoxCloudApiVersion.V2` when the id has that format, and `None` when it matches neither.
+
 # Version 0.3.1
 
 ## Separate local and cloud constructors
