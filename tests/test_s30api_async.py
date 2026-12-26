@@ -289,6 +289,24 @@ def test_generate_v2_app_id_keeps_leading_zeros():
         assert s30api_async.generate_v2_app_id() == "mapp0000000000000000007"
 
 
+@pytest.mark.parametrize(
+    "app_id, expected",
+    [
+        (APPLICATION_ID, LennoxCloudApiVersion.V1),
+        ("mapp079372367620210714081037", LennoxCloudApiVersion.V1),
+        (APPLICATION_ID_V2, LennoxCloudApiVersion.V2),
+        ("mapp0645234745347963780", LennoxCloudApiVersion.V2),
+        ("mapp29962497845214533", None),
+        ("mapp0123", None),
+        ("mapp0061224551791522029x", None),
+        ("myapp_id", None),
+        (APPLICATION_ID_LAN, None),
+    ],
+)
+def test_identify_app_id(app_id, expected):
+    assert s30api_async.identify_app_id(app_id) is expected
+
+
 def test_unknown_cloud_api_version_is_rejected():
     with pytest.raises(ValueError):
         s30api_async(username="u", password="p", app_id="app", ip_address=None, cloud_api_version="v3")
