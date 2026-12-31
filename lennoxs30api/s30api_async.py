@@ -293,6 +293,16 @@ def _get_ssl_context() -> ssl.SSLContext:
 _SSL_CONTEXT = _get_ssl_context()
 
 
+def _get_verified_ssl_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    context.set_alpn_protocols(("http/1.1",))
+    return context
+
+
+# For cloud requests on a caller's session, where ssl=True would leave verification to the session's connector
+_VERIFIED_SSL_CONTEXT = _get_verified_ssl_context()
+
+
 def _url_without_query(url: str) -> str:
     # The negotiate URL carries the login token in its query string, so only scheme, host and path are logged.
     if not url:
@@ -428,6 +438,7 @@ class s30api_async(object):
         long_poll_delay: int = None,
         *,
         cloud_api_version: LennoxCloudApiVersion | str | None = None,
+        session: ClientSession = None,
     ):
         """Initialize the API interface.
         username: The user name to login with when using a cloud connection
@@ -444,6 +455,11 @@ class s30api_async(object):
         cloud_api_version: The Lennox cloud API generation (LennoxCloudApiVersion or "v1"/"v2") for a cloud
         connection.  None means V1.  Raises ValueError if the value is not a known version.  Ignored for Local
         Connections, where self.cloud_api_version is None.
+        session: An aiohttp ClientSession to send requests with, for example one that can resolve mDNS (.local)
+        names.  The caller owns it: it is reused on reconnect and never closed here.  The timeout, certificate
+        verification and raise_for_status are set on each request, so the session's settings for them do not apply.
+        Its headers and cookies do apply, so do not share a cookie jar between accounts.  When None a new session
+        is created on each connect.
         """
         _LOGGER.info("s30api_async init version %s", __version__)
         self._username = username
@@ -460,7 +476,7 @@ class s30api_async(object):
             self.cloud_api_version: Optional[LennoxCloudApiVersion] = None
             default_app_id = APPLICATION_ID_LAN
         else:
-            self.ssl = True
+            self.ssl = True if session is None else _VERIFIED_SSL_CONTEXT
             self.cloud_api_version = LennoxCloudApiVersion("v1" if cloud_api_version is None else cloud_api_version)
             default_app_id = CLOUD_API_PROFILES[self.cloud_api_version].default_app_id
 
@@ -474,6 +490,8 @@ class s30api_async(object):
             self.initialize_urls_cloud()
 
         self._publishMessageId: int = 1
+        self._external_session: ClientSession = session
+        # The session in use, None unless connected
         self._session: ClientSession = None
         self.metrics: Metrics = Metrics()
         self.loginBearerToken = None
@@ -521,6 +539,7 @@ class s30api_async(object):
         pii_message_logs=False,
         message_debug_logging=True,
         message_logging_file=None,
+        session: ClientSession = None,
     ) -> "s30api_async":
         """Create a Local Connection to a thermostat.  The arguments are described in __init__.
         Raises S30Exception with EC_BAD_PARAMETERS if ip_address is missing.
@@ -536,6 +555,7 @@ class s30api_async(object):
             pii_message_logs=pii_message_logs,
             message_debug_logging=message_debug_logging,
             message_logging_file=message_logging_file,
+            session=session,
         )
 
     @classmethod
@@ -551,6 +571,7 @@ class s30api_async(object):
         pii_message_logs=False,
         message_debug_logging=True,
         message_logging_file=None,
+        session: ClientSession = None,
     ) -> "s30api_async":
         """Create a Cloud Connection.  The arguments are described in __init__, except that cloud_api_version is
         required.  long_poll_delay has no effect on V1, and V2 is sent it but still answers at once.
@@ -571,6 +592,7 @@ class s30api_async(object):
             pii_message_logs=pii_message_logs,
             message_debug_logging=message_debug_logging,
             message_logging_file=message_logging_file,
+            session=session,
         )
 
     def initialize_urls_cloud(self):
@@ -687,19 +709,24 @@ class s30api_async(object):
         _LOGGER.debug("Closing Session")
         if self._session is not None:
             try:
-                await self._session.close()
+                # A caller's session is only released, its owner closes it
+                if self._session is not self._external_session:
+                    await self._session.close()
                 self._session = None
             except Exception as e:
                 _LOGGER.exception("_close_session - failed to close session [%s]", str(e))
                 self._session = None
 
     def _create_session(self) -> None:
+        if self._external_session is not None:
+            self._session = self._external_session
+            return
         _LOGGER.debug("Creating Session")
         to = ClientTimeout(total=self.timeout)
         self._session = ClientSession(timeout=to)
 
     async def serverConnect(self) -> None:
-        # On a reconnect we will close down the old session and get a new one
+        # On a reconnect we will close down our own session and get a new one, a caller's session is reused
         _LOGGER.debug("serverConnect - Entering")
         await self._close_session()
         self._create_session()
@@ -787,7 +814,15 @@ class s30api_async(object):
         session = self._session
         if session is None:
             raise S30Exception("No active session - connection is not established or was shut down", EC_COMMS_ERROR, 400)
+        if session is self._external_session and session.closed:
+            raise S30Exception("The client session passed to s30api_async is closed", EC_COMMS_ERROR, 400)
         return session
+
+    def _request_options(self) -> dict:
+        # Our own session is already set up this way, a caller's session must not decide these
+        if self._external_session is None:
+            return {}
+        return {"timeout": ClientTimeout(total=self.timeout), "raise_for_status": False}
 
     async def post(self, url, headers=None, data=None):
         # LAN Connections do not send headers
@@ -797,7 +832,7 @@ class s30api_async(object):
             self.metrics.inc_send_count(len(data))
         session = self._get_session()
         _LOGGER.debug("post url [%s]", _url_without_query(url))
-        resp = await session.post(url, headers=headers, data=data, ssl=self.ssl)
+        resp = await session.post(url, headers=headers, data=data, ssl=self.ssl, **self._request_options())
         self.metrics.inc_receive_count()
         self.metrics.process_http_code(resp.status)
         return resp
@@ -808,7 +843,7 @@ class s30api_async(object):
             headers = None
         session = self._get_session()
         _LOGGER.debug("get url [%s] params [%s]", _url_without_query(url), params)
-        resp = await session.get(url, headers=headers, params=params, ssl=self.ssl)
+        resp = await session.get(url, headers=headers, params=params, ssl=self.ssl, **self._request_options())
         self.metrics.process_http_code(resp.status)
         self.metrics.inc_receive_count()
         return resp

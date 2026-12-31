@@ -106,6 +106,22 @@ Everything else works as in the quick start. There is one system, with the sysId
 
 On a local connection `messagePump()` waits up to `long_poll_delay` seconds for a message, so changes arrive quickly.
 
+A hostname works too, but aiohttp may not resolve mDNS (`.local`) names by itself. To use one, pass a [client session](#client-session) that can.
+
+## Client session
+
+By default the library creates an aiohttp `ClientSession` on each `serverConnect()` and closes it itself. You can pass your own instead:
+
+```python
+# In Home Assistant, this session resolves .local names
+session = async_create_clientsession(hass)
+api = s30api_async.local("thermostat.local", session=session)
+```
+
+- You own the session. The library reuses it on reconnect and never closes it, not even on `shutdown()`.
+- The library sets the timeout, certificate verification and `raise_for_status` on each request, so the session's settings for them do not apply.
+- The session's headers and cookies do apply. Do not share a cookie jar between accounts.
+
 ## Application id
 
 The application id (`app_id`) identifies your client to Lennox. Messages for your client are kept under this id.
@@ -241,6 +257,7 @@ s30api_async.local(ip_address, *, ...)
 | `app_id`                | both   | `None`    | See [Application id](#application-id)                      |
 | `long_poll_delay`       | both   | `15`      | Long poll time in seconds. No effect on cloud, see above   |
 | `timeout`               | both   | `300`     | HTTP timeout in seconds                                    |
+| `session`               | both   | `None`    | See [Client session](#client-session)                      |
 | `pii_message_logs`      | both   | `False`   | `True` turns off redaction of private data in message logs |
 | `message_debug_logging` | both   | `True`    | Log messages at debug level                                |
 | `message_logging_file`  | both   | `None`    | Write messages to this file instead                        |

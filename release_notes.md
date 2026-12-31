@@ -1,3 +1,13 @@
+# Version 0.3.3
+
+## Bring your own client session
+
+`s30api_async`, `local()` and `cloud()` accept an aiohttp `ClientSession` as `session`. This allows mDNS (`.local`) thermostat addresses when the session can resolve them, such as a Home Assistant session.
+
+The library never closes a session it was given, and reuses it on reconnect. It sets the timeout, certificate verification and `raise_for_status` on each request. The session's headers and cookies apply, so requests may carry a different `User-Agent`.
+
+Nothing changes when `session` is not passed.
+
 # Version 0.3.2
 
 ## Application id generator
