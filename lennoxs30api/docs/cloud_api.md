@@ -52,6 +52,25 @@ The responses look like `{"code":1,"message":...,"retry_after":0}`. `message` di
 - The library sends `startTime=1`, which also works.
 - The Android app capitalizes the parameter names and sends `StartTime` in milliseconds, so the server appears to accept either form.
 
+### Repeated data on connect
+
+When a client connects, the cloud also sends data that was not asked for, so the same data arrives more than once. A tag in the `MessageId` tells these messages apart. Later updates have none of these tags.
+
+| Tag      | Content                                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| `C-HSD`  | Part of `system`. The `MessageId` holds a GUID for this message.                                                |
+| `LR-HSD` | `system`, `zones`, `schedules` and `occupancy`, without being asked. The `MessageId` holds the GUID of a `C-HSD`. |
+| `R-HSD`  | A reply to a subscribe. The `MessageId` holds the `MessageID` of that `requestData` call.                       |
+
+Each `C-HSD` brings one `LR-HSD`:
+
+- The iOS app, already signed in, got one of each. Counting the reply to its subscribe, it received the four sections twice.
+- The library got two of each, so it received the four sections three times. Going by the timestamps, one `C-HSD` follows `login` and the other the presence request. That `login` causes one is an inference and has not been tested.
+
+The order of the subscribe topics does not cause this. The `LR-HSD` messages were created before the library sent its first subscribe, and the app, which uses a different order, gets one too. The order only decides which reply holds which section.
+
+The copies matched, apart from small changes in live sensor readings. Each message has its own `MessageId`, so this is not redelivery. The library processes every copy. It still subscribes to the four sections, as the app does, and does not rely on the unrequested ones.
+
 ## Application id
 
 - The client makes up its own id. No registration call was found, the id is first sent in the `login` form.
