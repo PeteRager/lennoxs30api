@@ -8,8 +8,9 @@
 import logging
 import re
 import ssl
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
+from aiohttp import ClientSession
 from lennoxs30api.s30api_async import (
     APPLICATION_ID,
     APPLICATION_ID_LAN,
@@ -119,6 +120,51 @@ async def test_create_session(api: s30api_async):
     api._create_session()
     assert api._session is not None
     assert api._session.timeout.total == 300
+
+
+@pytest.mark.asyncio
+async def test_caller_session_is_reused_and_never_closed():
+    async with ClientSession() as session:
+        api = s30api_async.local("thermostat.local", session=session)
+        with patch.object(api, "logout") as mock_logout:
+            # Never connected, so there is nothing to log out of
+            await api.shutdown()
+            mock_logout.assert_not_called()
+
+        with patch.object(api, "login"):
+            await api.serverConnect()
+            await api.serverConnect()
+        assert api._session is session
+
+        with patch.object(api, "logout") as mock_logout:
+            await api.shutdown()
+            mock_logout.assert_called_once()
+        assert api._session is None
+        assert not session.closed
+
+    api._create_session()
+    with pytest.raises(S30Exception) as exc:
+        await api.post("https://thermostat.local")
+    assert exc.value.error_code == EC_COMMS_ERROR
+
+
+@pytest.mark.asyncio
+async def test_caller_session_settings_are_overridden():
+    session = MagicMock(closed=False)
+    session.post = AsyncMock(return_value=MagicMock(status=200))
+    session.get = AsyncMock(return_value=MagicMock(status=200))
+    api = s30api_async.cloud("user", "password", cloud_api_version="v1", timeout=42, session=session)
+    api._create_session()
+
+    await api.post("https://example.com")
+    await api.get("https://example.com")
+
+    for call in (session.post.call_args, session.get.call_args):
+        assert call.kwargs["timeout"].total == 42
+        assert call.kwargs["raise_for_status"] is False
+        # ssl=True would let a session that does not verify certificates send the password unverified
+        assert call.kwargs["ssl"].verify_mode == ssl.CERT_REQUIRED
+        assert call.kwargs["ssl"].check_hostname is True
 
 
 @pytest.mark.asyncio
